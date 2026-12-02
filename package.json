@@ -138,8 +138,8 @@
         },
         "publish": {
             "provider": "github",
-            "owner": "shy1132",
-            "repo": "VacuumTube"
+            "owner": "Tealcamp8",
+            "repo": "VacuumTube-TimeFool"
         }
     },
     "devDependencies": {

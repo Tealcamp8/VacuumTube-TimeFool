@@ -14,6 +14,12 @@
     </a>
 </p>
 
+> **This is a personal fork of [shy1132/VacuumTube](https://github.com/shy1132/VacuumTube).** It adds one optional watch-time-limit feature, and two disclosures apply to it:
+>
+> **Inspiration:** the time-limit idea comes entirely from [ClockwiseTV](https://www.clockwisetv.com/), the ad-free, human-curated kids' video app that Hank Green founded with Leslie Morgan. This fork is unaffiliated with it, uses none of its code, content or branding, and is not endorsed by it.
+>
+> **AI-built:** the time-limit feature was written with an AI coding assistant (Buffy, in Freebuff/Codebuff). [AI-DISCLOSURE.md](AI-DISCLOSURE.md) records what that covers, what was human-directed, and what has not been verified.
+
 VacuumTube is an unofficial wrapper of YouTube Leanback (the console and Smart TV version of YouTube) for the desktop, with a built-in adblocker and minor enhancements.
 
 ## What exactly is this?
