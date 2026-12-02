@@ -40,6 +40,8 @@ test('creates a default config with overrides when there is none', (t) => {
     const config = configManager.init({ fullscreen: true })
 
     assert.equal(config.fullscreen, true)
+    assert.equal(config.time_limit_layout, 'center')
+    assert.deepEqual(config.time_limit_presets, [ 5, 10, 15, 20, 30, 45, 60 ])
     assert.deepEqual(readJson(path.join(userData, 'config.json')), config)
     assert.equal(fs.existsSync(path.join(userData, 'config.json.tmp')), false)
 })

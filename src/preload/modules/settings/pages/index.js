@@ -14,6 +14,7 @@ const pages = [
     require('./h264ify'),
     require('./guide-tabs'),
     require('./userstyles'),
+    require('./time-limit'),
     require('./features'),
     require('./mac-permissions')
 ]

@@ -37,9 +37,9 @@ electron.app.setPath('sessionData', sessionData)
 
 const configManager = require('./config.js')
 const permissions = require('./permissions.js')
-const updater = require('./updater.js')
 const userstyles = require('./userstyles.js')
 const ua = require('./ua.js')
+const webhooks = require('./webhooks.js')
 
 //code
 const youtubeUrl = 'https://www.youtube.com/tv'
@@ -249,12 +249,10 @@ async function main() {
         configManager.update(newConfig)
         config = configManager.get()
 
+        webhooks.send('settings.changed', { keys: Object.keys(newConfig || {}) })
+
         if (win) {
             win.webContents.send('config-update', config)
-        }
-
-        if ('auto_update' in newConfig) {
-            updater.onPreferenceChanged()
         }
 
         event.returnValue = config;
@@ -300,15 +298,22 @@ async function main() {
         electron.app.quit()
     })
 
+    electron.ipcMain.handle('quit-app', () => {
+        electron.app.quit()
+    })
+
+    electron.ipcMain.handle('open-project-page', () => electron.shell.openExternal('https://github.com/shy1132/VacuumTube'))
+
+    electron.ipcMain.handle('open-release-page', () => electron.shell.openExternal('https://github.com/shy1132/VacuumTube/releases/latest'))
+
     userstyles.setup({ userData, getWindow: () => win })
 
     await createWindow()
 
-    updater.setup({
-        electron,
-        autoUpdater: require('electron-updater').autoUpdater,
-        getWindow: () => win,
-        isAutoUpdateEnabled: () => configManager.get().auto_update !== false
+    webhooks.send('app.opened', {
+        version: package.version,
+        platform: process.platform,
+        arch: process.arch
     })
 
     userstyles.startWatcher()

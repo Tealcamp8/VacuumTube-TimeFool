@@ -39,12 +39,6 @@ module.exports = (locale) => [
                     { type: 'toggle', key: 'pause_on_blur' }
                 ]
             },
-            {
-                id: 'updates',
-                rows: [
-                    { type: 'toggle', key: 'auto_update', hide: !ipcRenderer.sendSync('can-auto-update') } //hidden if installation can't auto-update to begin with
-                ]
-            }
         ]
     },
     {
@@ -61,6 +55,15 @@ module.exports = (locale) => [
                     { type: 'toggle', key: 'block_continue_watching' },
                     { type: 'toggle', key: 'dearrow' },
                     { type: 'toggle', key: 'dislikes' }
+                ]
+            },
+            {
+                id: 'limits',
+                rows: [
+                    {
+                        type: 'toggle', key: 'time_limit_enabled', page: 'time_limit',
+                        summary: (config) => (locale.time_limit?.minutes || '{count} minutes').replace('{count}', config.time_limit_minutes)
+                    }
                 ]
             },
             {

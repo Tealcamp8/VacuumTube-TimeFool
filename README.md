@@ -41,7 +41,7 @@ If you don't know the difference, pick the Installer.
 
 ### macOS
 
-Note that macOS builds are not yet signed, so they do not auto-update. For now, please periodically check for updates.
+Note that macOS builds are not yet signed.
 
 - [Apple Silicon / M-series](https://github.com/shy1132/VacuumTube/releases/latest/download/VacuumTube-arm64.dmg)
 - [Intel](https://github.com/shy1132/VacuumTube/releases/latest/download/VacuumTube-x64.dmg)
@@ -100,6 +100,8 @@ VacuumTube has some settings that you can change, which are located in the YouTu
   - Enables Keep on Top, and makes VacuumTube launch with the window pinned on top of every other window
 - Pause on Blur
   - Pause current video when VacuumTube loses focus (e.g. tabbing out or minimizing the window)
+- Time Limit
+  - After choosing your profile, asks how long you want to watch for (with custom times, or no timer for live streams, podcasts and music) and only shows videos that fit. When a video ends it shows the time left and asks whether to leave or keep watching. If the time runs out during a video, the video finishes first and VacuumTube then says the timer is up and closes
 - Features
   - Contains extra experimental features that add extra functionality: **Music Mode**, **Show Remaining Time**, **Ultrawide Support**
 - Custom CSS (Userstyles)
@@ -110,8 +112,6 @@ VacuumTube has some settings that you can change, which are located in the YouTu
   - Enables support for game controllers, including navigation and video playback controls. Requires an external controller, such as an Xbox controller. Can be turned off to avoid conflicting with apps like JoyToKey
 - Device Discoverability
   - Allows VacuumTube to be discovered by the YouTube mobile app on devices within the same local network (DIAL)
-- Automatic Updates
-  - Download new versions in the background and install them when VacuumTube closes. When off, you can still check for updates from the About page
 
 ## Extra Input Mappings
 

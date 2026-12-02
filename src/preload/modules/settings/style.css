@@ -342,6 +342,36 @@ styles the frame and the generic row types from render.js only
     color: var(--vt-muted);
 }
 
+/*input rows (see the input row type in render.js)*/
+
+.vt-row-input {
+    cursor: default;
+}
+
+.vt-row-input.vt-focused {
+    box-shadow: inset 0 0 0 2px var(--vt-focus);
+}
+
+.vt-input {
+    width: 110px;
+    flex-shrink: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--vt-line);
+    border-radius: 8px;
+    background: #1b1b1b;
+    color: var(--vt-text);
+    font: inherit;
+    font-size: 16px;
+    text-align: center;
+    outline: none;
+    user-select: text;
+}
+
+.vt-input:focus {
+    border-color: var(--vt-focus);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
 .vt-inactive {
     opacity: 0.4;
     cursor: default;

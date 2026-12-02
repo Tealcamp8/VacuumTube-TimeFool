@@ -31,6 +31,9 @@ the row types a schema or page can use:
               also takes { page, summary?(config) }, which adds a link to a page of extra options below it while the toggle is on
     link    - { page, title, summary?(config) } opens a page that has no on/off of its own
     button  - { title, run() } runs an action, which may be async
+    input   - { title, description?, value?, placeholder?, numeric?, maxLength?, onCommit(text, config) }
+              a text field; enter or leaving the field commits it. clicking or pressing enter on the row
+              focuses the field, so any value can be typed instead of picked from a list
     notice  - { text, title?, tone? } a callout, tone is info (default), success, warning or error
     info    - { title, value } a label with a read-only value
     text    - { text } a line of text, either a string or (config) => string
@@ -75,6 +78,48 @@ const rowTypes = {
         return focusable(`row:${rowId(row)}`, 'vt-row vt-row-button', [
             info(row.title, row.description)
         ], () => row.run());
+    },
+
+    input(row, context) {
+        const value = String(resolve(row.value, context.config) ?? '')
+        const field = el('input', {
+            className: 'vt-input',
+            type: 'text',
+            placeholder: row.placeholder || '',
+            spellcheck: 'false'
+        })
+
+        field.value = value
+        field.inputMode = row.numeric ? 'numeric' : 'text'
+        if (row.maxLength) field.maxLength = row.maxLength
+
+        let committed = value
+
+        const commit = () => {
+            const text = field.value.trim()
+            if (text === committed) return
+
+            committed = text
+            row.onCommit?.(text, context.config)
+        }
+
+        field.addEventListener('change', commit)
+        field.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                field.blur() //blurring is what commits a changed field
+            } else if (event.key === 'Escape') {
+                field.value = committed
+                field.blur()
+            }
+        })
+
+        const node = focusable(`row:${rowId(row)}`, 'vt-row vt-row-input', [
+            info(row.title, row.description),
+            field
+        ], () => field.focus())
+
+        node.vtField = field
+        return node;
     },
 
     notice(row, context) {
@@ -141,7 +186,7 @@ function viewHeader({ title, description, count, badge, icon }) {
 }
 
 function countFocusable(rows) {
-    return visibleRows(rows).filter((row) => [ 'toggle', 'link', 'button' ].includes(row.type)).length;
+    return visibleRows(rows).filter((row) => [ 'toggle', 'link', 'button', 'input' ].includes(row.type)).length;
 }
 
 //shown under every category if the language file is missing strings

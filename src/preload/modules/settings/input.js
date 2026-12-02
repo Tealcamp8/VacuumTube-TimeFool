@@ -2,6 +2,11 @@
 
 const controller = require('../../util/controller')
 
+//a text field in the settings (see the input row type in render.js) keeps its own keys
+function isField(target) {
+    return !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable === true)
+}
+
 const directions = {
     'ArrowUp': 'up',
     'ArrowDown': 'down',
@@ -55,6 +60,7 @@ function listen(actions) {
     for (const type of [ 'keydown', 'keyup' ]) {
         document.addEventListener(type, (e) => {
             if (!actions.isOpen()) return;
+            if (isField(e.target)) return; //typing, the field and its row handle their own keys
 
             e.preventDefault()
             e.stopPropagation()
@@ -62,6 +68,13 @@ function listen(actions) {
 
             if (type === 'keydown' && !justOpened()) handleKey(e.key)
         }, true)
+
+        //stop the page from acting on keys typed into a settings field, once the field has seen them
+        document.addEventListener(type, (e) => {
+            if (!actions.isOpen() || !isField(e.target)) return;
+
+            e.stopPropagation()
+        }, false)
     }
 
     document.addEventListener('click', (e) => {
@@ -71,6 +84,8 @@ function listen(actions) {
             actions.close()
             return;
         }
+
+        if (isField(e.target)) return; //clicking into a field places the caret, it does not activate the row
 
         const node = e.target.closest('#vt-settings-overlay-root .vt-focusable')
         if (node) actions.activate(node)
