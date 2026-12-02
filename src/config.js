@@ -31,7 +31,7 @@ const defaults = { //mess
     remove_super_resolution: false, //block "super resolution" (ai upscaled qualities)
     hide_shorts: false, //hide youtube shorts from homepage
     block_continue_watching: false, //blocks the "Video paused. Continue watching?" prompt that appears after being idle for a while
-    time_limit_enabled: false, //ask how long to watch, only show videos that fit, and ask again when a video ends
+    time_limit_enabled: true, //ask how long to watch, only show videos that fit, and ask again when a video ends
     time_limit_minutes: 20, //default time limit, used when the prompt is dismissed
     time_limit_presets: [ 5, 10, 15, 20, 30, 45, 60 ], //times offered in the prompt, any value from 1 to 600, editable in settings
     time_limit_layout: 'center', //where the time limit prompt appears: center, or a side bar on the right
