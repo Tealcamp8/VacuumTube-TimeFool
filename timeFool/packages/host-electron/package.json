@@ -1,0 +1,14 @@
+{
+    "name": "@timefool/host-electron",
+    "version": "0.1.0",
+    "description": "Electron shell for timeFool: config, sessionStorage, quit and toasts.",
+    "license": "MIT",
+    "main": "index.js",
+    "dependencies": {
+        "@timefool/core": "^0.1.0"
+    },
+    "files": [
+        "index.js"
+    ],
+    "sideEffects": false
+}

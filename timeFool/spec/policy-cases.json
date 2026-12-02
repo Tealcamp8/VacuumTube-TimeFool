@@ -1,0 +1,126 @@
+[
+    {
+        "name": "an untimed session never acts",
+        "state": { "remainingSec": null, "onWatchPage": true, "video": null },
+        "expect": []
+    },
+    {
+        "name": "time is up outside a video",
+        "state": { "remainingSec": 0, "onWatchPage": false, "video": null },
+        "expect": [ { "type": "time-up" } ]
+    },
+    {
+        "name": "time left outside a video does nothing",
+        "state": { "remainingSec": 240, "onWatchPage": false, "video": null },
+        "expect": []
+    },
+    {
+        "name": "a new video longer than the time left is blocked",
+        "state": {
+            "remainingSec": 300,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": false, "paused": false, "currentTime": 0, "duration": 600, "startedMsAgo": 0, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "block" } ]
+    },
+    {
+        "name": "a video that fits is not blocked",
+        "state": {
+            "remainingSec": 300,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 120, "ended": false, "paused": false, "currentTime": 0, "duration": 120, "startedMsAgo": 0, "blocked": false, "prompted": false }
+        },
+        "expect": []
+    },
+    {
+        "name": "a video is only judged when it starts",
+        "state": {
+            "remainingSec": 300,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": false, "paused": false, "currentTime": 30, "duration": 600, "startedMsAgo": 15000, "blocked": false, "prompted": false }
+        },
+        "expect": []
+    },
+    {
+        "name": "an already blocked video is left alone",
+        "state": {
+            "remainingSec": 300,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": false, "paused": true, "currentTime": 0, "duration": 600, "startedMsAgo": 0, "blocked": true, "prompted": false }
+        },
+        "expect": []
+    },
+    {
+        "name": "a paused video that would outlive the timer is resumed",
+        "state": {
+            "remainingSec": 60,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": false, "paused": true, "currentTime": 100, "duration": 600, "startedMsAgo": 60000, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "resume" } ]
+    },
+    {
+        "name": "a paused video that ends before the timer stays paused",
+        "state": {
+            "remainingSec": 600,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 300, "ended": false, "paused": true, "currentTime": 60, "duration": 300, "startedMsAgo": 60000, "blocked": false, "prompted": false }
+        },
+        "expect": []
+    },
+    {
+        "name": "pausing can be turned off, so a paused video is resumed",
+        "state": {
+            "remainingSec": 600,
+            "onWatchPage": true,
+            "allowPausing": false,
+            "video": { "id": "a", "durationSec": 300, "ended": false, "paused": true, "currentTime": 60, "duration": 300, "startedMsAgo": 60000, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "resume" } ]
+    },
+    {
+        "name": "an expired timer resumes a paused video so it can finish",
+        "state": {
+            "remainingSec": 0,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": false, "paused": true, "currentTime": 100, "duration": 600, "startedMsAgo": 90000, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "resume" } ]
+    },
+    {
+        "name": "time up during a playing video waits for the video to end",
+        "state": {
+            "remainingSec": 0,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": false, "paused": false, "currentTime": 100, "duration": 600, "startedMsAgo": 90000, "blocked": false, "prompted": false }
+        },
+        "expect": []
+    },
+    {
+        "name": "a finished video with time left asks once",
+        "state": {
+            "remainingSec": 480,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": true, "paused": true, "currentTime": 600, "duration": 600, "startedMsAgo": 600000, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "end-prompt", "minutes": 8 } ]
+    },
+    {
+        "name": "a finished video with no time left is the time up",
+        "state": {
+            "remainingSec": 0,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": true, "paused": true, "currentTime": 600, "duration": 600, "startedMsAgo": 600000, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "time-up" } ]
+    },
+    {
+        "name": "an already prompted video does not ask again",
+        "state": {
+            "remainingSec": 480,
+            "onWatchPage": true,
+            "video": { "id": "a", "durationSec": 600, "ended": true, "paused": true, "currentTime": 600, "duration": 600, "startedMsAgo": 600000, "blocked": false, "prompted": true }
+        },
+        "expect": []
+    }
+]

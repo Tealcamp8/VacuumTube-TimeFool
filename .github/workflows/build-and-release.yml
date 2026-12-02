@@ -35,29 +35,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: Build for ${{ matrix.platform }}
     
-    defaults:
-      run:
-        working-directory: app
-
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_TAG }}
-          path: app
-
-      - name: Checkout timeFool packages
-        uses: actions/checkout@v4
-        with:
-          repository: Tealcamp8/timeFool
-          path: timeFool
   
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '23'
           cache: 'npm'
-          cache-dependency-path: app/package-lock.json
 
       - name: Install dependencies
         run: npm ci

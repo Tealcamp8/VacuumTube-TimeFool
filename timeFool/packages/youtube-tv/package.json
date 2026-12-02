@@ -1,0 +1,18 @@
+{
+    "name": "@timefool/youtube-tv",
+    "version": "0.1.0",
+    "description": "The YouTube page layer for both the TV UI and desktop youtube.com: durations, feed filtering, the dialog and watch-page binding.",
+    "license": "MIT",
+    "main": "index.js",
+    "dependencies": {
+        "@timefool/core": "^0.1.0"
+    },
+    "files": [
+        "index.js",
+        "tiles.js",
+        "filter.js",
+        "dialog.js",
+        "install.js"
+    ],
+    "sideEffects": false
+}

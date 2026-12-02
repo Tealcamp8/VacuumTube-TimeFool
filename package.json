@@ -147,9 +147,9 @@
         "electron-builder": "^26.17.0"
     },
     "dependencies": {
-        "@timefool/core": "file:../timeFool/packages/core",
-        "@timefool/host-electron": "file:../timeFool/packages/host-electron",
-        "@timefool/youtube-tv": "file:../timeFool/packages/youtube-tv",
+        "@timefool/core": "file:timeFool/packages/core",
+        "@timefool/host-electron": "file:timeFool/packages/host-electron",
+        "@timefool/youtube-tv": "file:timeFool/packages/youtube-tv",
         "chokidar": "^6.0.0",
         "electron-updater": "^6.8.11",
         "string-argv": "^0.3.2",

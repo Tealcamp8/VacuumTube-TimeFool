@@ -1,0 +1,13 @@
+{
+    "name": "timefool",
+    "version": "0.1.0",
+    "private": true,
+    "description": "A watch-time budget for YouTube TV: choose how long to watch, only see videos that fit, and get asked when the time is up.",
+    "license": "MIT",
+    "workspaces": [
+        "packages/*"
+    ],
+    "scripts": {
+        "test": "node --test test/"
+    }
+}
