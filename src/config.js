@@ -55,11 +55,15 @@ const defaults = { //mess
     no_window_decorations: false, //whether or not to disable window decorations
     keep_on_top: false, //whether or not to keep window on top
     pause_on_blur: false, //whether or not to pause video when out of focus (such as tabbing out)
+    default_guest_mode: false, //automatically enter guest mode on launch
     userstyles: false, //whether or not to enable custom CSS injection
     disabled_userstyles: [], //array of filenames that are disabled
     touch_overlay: true, //whether or not to enable the touch overlay interface when touch is detected
     controller_support: true, //whether or not to enable game controller support
     device_discoverability: true, //whether or not to enable DIAL support
+    screensaver_enabled: false, //whether or not to enable the inactivity dimmer screensaver
+    screensaver_timeout: 5, //inactivity time in minutes before dimming
+    screensaver_dim_percentage: 75 //percentage to dim the screen (e.g. 75 = 75% dark)
 }
 
 function init(overrides = {}) {

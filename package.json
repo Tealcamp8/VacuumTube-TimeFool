@@ -1,6 +1,6 @@
 {
     "name": "vacuumtube",
-    "version": "2.0.0",
+    "version": "2.1.2",
     "description": "YouTube for TV, on your PC",
     "main": "src/index.js",
     "scripts": {
@@ -128,17 +128,25 @@
                 }
             ]
         },
+        "toolsets": {
+            "appimage": "1.0.3"
+        },
+        "appImage": {
+            "executableArgs": [
+                "--no-sandbox"
+            ]
+        },
         "publish": null
     },
     "devDependencies": {
-        "electron": "^44.5.1",
+        "electron": "^45.3.2",
         "electron-builder": "^26.17.0"
     },
     "dependencies": {
         "@timefool/core": "file:../timeFool/packages/core",
         "@timefool/host-electron": "file:../timeFool/packages/host-electron",
         "@timefool/youtube-tv": "file:../timeFool/packages/youtube-tv",
-        "chokidar": "^5.0.0",
+        "chokidar": "^6.0.0",
         "string-argv": "^0.3.2",
         "svix": "^2.11.0"
     }

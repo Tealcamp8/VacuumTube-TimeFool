@@ -102,6 +102,10 @@ VacuumTube has some settings that you can change, which are located in the YouTu
   - Pause current video when VacuumTube loses focus (e.g. tabbing out or minimizing the window)
 - Time Limit
   - After choosing your profile, asks how long you want to watch for (with custom times, or no timer for live streams, podcasts and music) and only shows videos that fit. When a video ends it shows the time left and asks whether to leave or keep watching. If the time runs out during a video, the video finishes first and VacuumTube then says the timer is up and closes
+- Default Guest Mode
+  - Automatically enter guest mode on launch
+- Screensaver Dimmer
+  - Dims the screen after a period of inactivity when menus are idle or video is paused
 - Features
   - Contains extra experimental features that add extra functionality: **Music Mode**, **Show Remaining Time**, **Ultrawide Support**
 - Custom CSS (Userstyles)
@@ -131,6 +135,8 @@ VacuumTube exposes a few extra input mappings for actions that may be desired on
   - Decrease volume
 - `M` or `L3`
   - Toggle mute
+- `P`
+  - Toggle playback speed modification
 - `D`
   - Increase playback speed
 - `A`
@@ -171,7 +177,8 @@ The userstyles folder is located in the config folder mentioned below.
   - `vacuumtube --fullscreen 'watch?v=dQw4w9WgXcQ'`
   - `vacuumtube --fullscreen 'v=dQw4w9WgXcQ'`
   - `vacuumtube --deeplink 'https://youtu.be/dQw4w9WgXcQ'`
-  - **Note:** flags VacuumTube doesn't know about (like Chromium flags) take the argument right after them as their value. To make sure a URL is always picked up, use `--deeplink`, put it after `--` (e.g. `vacuumtube --fullscreen -- 'v=dQw4w9WgXcQ'`), or give other flags their value with `=` (e.g. `--ozone-platform=wayland`)
+  - If using the Flatpak, you should swap `vacuumtube (args)` for `flatpak run rocks.shy.VacuumTube -- (args)`.
+  - Flags VacuumTube doesn't know about (like Chromium flags) take the argument right after them as their value. To make sure a URL is always picked up, use `--deeplink`, put it after `--` (e.g. `vacuumtube --fullscreen -- 'v=dQw4w9WgXcQ'`), or give other flags their value with `=` (e.g. `--ozone-platform=wayland`)
 
 ## Chromium Flags
 

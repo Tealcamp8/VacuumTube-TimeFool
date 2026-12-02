@@ -56,7 +56,7 @@
             "experimental": "Experimental"
         },
         "adblock": {
-            "title": "Ad Block",
+            "title": "Block Ads",
             "description": "Seamlessly blocks video and feed ads, not subject to YouTube's methods of preventing blockers"
         },
         "sponsorblock": {
@@ -228,6 +228,22 @@
             "time_up_title": "The timer you set is up",
             "time_up_message": "The video has finished, so VacuumTube will close.",
             "ok": "OK"
+        },
+        "default_guest_mode": {
+            "title": "Default Guest Mode",
+            "description": "Automatically enter guest mode on launch"
+        },
+        "screensaver_enabled": {
+            "title": "Screensaver Dimmer",
+            "description": "Dims the screen after a period of inactivity when menus are idle or video is paused"
+        },
+        "screensaver_timeout": {
+            "title": "Dim After",
+            "description": "How long VacuumTube waits without any input before dimming"
+        },
+        "screensaver_dim_percentage": {
+            "title": "Dimming Level",
+            "description": "How dark the screen gets. 100% turns it fully black"
         },
         "features": {
             "title": "Features",
