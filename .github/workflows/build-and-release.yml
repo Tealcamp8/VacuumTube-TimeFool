@@ -7,6 +7,15 @@ permissions:
 on:
   release:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and upload to
+        required: true
+        default: v0.1.0
+
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
   build:
@@ -29,6 +38,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
   
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -47,37 +58,35 @@ jobs:
       - name: Upload Windows artifacts to release
         if: matrix.platform == 'windows'
         run: |
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-Setup.exe --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-Setup.exe.blockmap --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-x64-Portable.zip --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-arm64-Portable.zip --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/latest.yml --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-Setup.exe --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-Setup.exe.blockmap --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-x64-Portable.zip --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-arm64-Portable.zip --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/latest.yml --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Mac artifacts to release
         if: matrix.platform == 'mac'
         run: |
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-x64.dmg --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-arm64.dmg --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-universal.dmg --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-x64.zip --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-arm64.zip --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-universal.zip --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/latest-mac.yml --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-x64.dmg --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-arm64.dmg --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-universal.dmg --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-x64.zip --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-arm64.zip --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/VacuumTube-universal.zip --clobber
+          gh release upload ${{ env.RELEASE_TAG }} dist/latest-mac.yml --clobber
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload Linux artifacts to release
         if: matrix.platform == 'linux'
         run: |
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-amd64.deb --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-arm64.deb --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-x86_64.AppImage --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-arm64.AppImage --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-x64.tar.gz --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/VacuumTube-arm64.tar.gz --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/latest-linux.yml --clobber
-          gh release upload ${{ github.event.release.tag_name }} dist/latest-linux-arm64.yml --clobber
+          # x64-only builds have no arm64 metadata, so only upload what was produced
+          for f in dist/*.deb dist/*.AppImage dist/*.tar.gz dist/latest-linux*.yml; do
+            if [ -f "$f" ]; then
+              gh release upload ${{ env.RELEASE_TAG }} "$f" --clobber
+            fi
+          done
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
