@@ -307,10 +307,6 @@ async function main() {
         electron.app.quit()
     })
 
-    electron.ipcMain.handle('open-project-page', () => electron.shell.openExternal('https://github.com/shy1132/VacuumTube'))
-
-    electron.ipcMain.handle('open-release-page', () => electron.shell.openExternal('https://github.com/shy1132/VacuumTube/releases/latest'))
-
     userstyles.setup({ userData, getWindow: () => win })
 
     await createWindow()
