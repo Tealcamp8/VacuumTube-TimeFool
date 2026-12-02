@@ -37,6 +37,7 @@ electron.app.setPath('sessionData', sessionData)
 
 const configManager = require('./config.js')
 const permissions = require('./permissions.js')
+const updater = require('./updater.js')
 const userstyles = require('./userstyles.js')
 const ua = require('./ua.js')
 const webhooks = require('./webhooks.js')
@@ -255,6 +256,10 @@ async function main() {
             win.webContents.send('config-update', config)
         }
 
+        if ('auto_update' in newConfig) {
+            updater.onPreferenceChanged()
+        }
+
         event.returnValue = config;
     })
 
@@ -314,6 +319,13 @@ async function main() {
         version: package.version,
         platform: process.platform,
         arch: process.arch
+    })
+
+    updater.setup({
+        electron,
+        autoUpdater: require('electron-updater').autoUpdater,
+        getWindow: () => win,
+        isAutoUpdateEnabled: () => configManager.get().auto_update !== false
     })
 
     userstyles.startWatcher()

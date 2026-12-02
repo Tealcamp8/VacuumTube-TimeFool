@@ -48,6 +48,12 @@ module.exports = (locale) => [
                     { type: 'choice', key: 'screensaver_dim_percentage', options: [ 50, 75, 90, 100 ], format: formatUnit('percent', 'short'), dependsOn: 'screensaver_enabled' }
                 ]
             },
+            {
+                id: 'updates',
+                rows: [
+                    { type: 'toggle', key: 'auto_update', hide: !ipcRenderer.sendSync('can-auto-update') } //hidden if installation can't auto-update to begin with
+                ]
+            },
         ]
     },
     {
