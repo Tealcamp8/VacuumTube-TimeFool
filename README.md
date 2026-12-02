@@ -206,13 +206,16 @@ Your config folder is located at:
 
 ## Building from Source
 
-You should always clone from the latest release tag, since latest commit may contain incomplete features and bugs.
+You should always clone from a release tag of this fork, since the latest commit may contain incomplete features and bugs. Tags here match the fork's own releases, so check out the tag you downloaded from rather than upstream's.
 
 Builds will be created in the dist/ folder.
 
 ```sh
-git clone https://github.com/shy1132/VacuumTube
-cd VacuumTube
+git clone https://github.com/Tealcamp8/VacuumTube-TimeFool
+cd VacuumTube-TimeFool
+
+# Build a published release instead of the tip of main
+git checkout <tag>
 
 # Install Dependencies
 npm i
