@@ -2,6 +2,12 @@
 
 This fork of [VacuumTube](https://github.com/shy1132/VacuumTube) adds a watch-time-limit feature ("timeFool") that was written with the help of an AI coding assistant (Buffy, running in Freebuff/Codebuff).
 
+## Origin of the idea
+
+The idea is not mine. It comes entirely from **ClockwiseTV**, the ad-free, human-curated video app for kids that Hank Green founded with Leslie Morgan ([clockwisetv.com](https://www.clockwisetv.com/)). Its central mechanic — pick how long a session lasts, then only be offered videos that fit in the time left — is the whole premise of this feature.
+
+This fork is an unaffiliated, open-source experiment that applies that idea to YouTube as it is watched on a TV. It contains no ClockwiseTV code, content, curation or branding, and it is not endorsed by ClockwiseTV or Hank Green.
+
 ## What was AI-assisted
 
 - The timeFool packages: the pure rules (`core`), the page layer (`youtube-tv`) and the Electron shell (`host-electron`), including their specs and `node:test` suites.
