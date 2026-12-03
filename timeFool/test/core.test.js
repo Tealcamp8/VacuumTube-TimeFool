@@ -91,6 +91,20 @@ test('shouldShow judges a video by its length only when the length is known', ()
     assert.equal(core.shouldShow({}, 60), true)
 })
 
+test('shouldShow judges a partly watched video by the time left in it', () => {
+    assert.equal(core.shouldShow({ durationSec: 10800, percentWatched: 95 }, 600), true)
+    assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 25 }, 600), false)
+    assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 50 }, 600), true)
+    assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 100 }, 60), true)
+    assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: null }, 600), false)
+})
+
+test('timeLeftIn reports the rest of a video, from its start when it has no history', () => {
+    assert.equal(core.timeLeftIn({ durationSec: 1200, percentWatched: 75 }), 300)
+    assert.equal(core.timeLeftIn({ durationSec: 9000 }), 9000)
+    assert.equal(core.timeLeftIn({ percentWatched: 50 }), null)
+})
+
 test('resolveStrings keeps english defaults and applies host translations', () => {
     let strings = core.resolveStrings({ prompt_title: 'Wie lange?', end_leave: '' })
 

@@ -47,6 +47,9 @@ handles both the tv ui (tileRenderer) and desktop youtube (videoRenderer and fri
 
 options.onDuration(id, seconds) is called for every video that has a duration, so the host can
 remember lengths it saw in a feed.
+
+partly watched videos carry a resume overlay with the percentage watched; they are judged by the time
+left in them rather than their full length.
 */
 function pruneResponse(node, remainingSec, options = {}) {
     let { core, tiles } = loadDeps()
@@ -69,7 +72,8 @@ function pruneResponse(node, remainingSec, options = {}) {
                     if (seconds === null) continue
 
                     if (tile.contentId && options.onDuration) options.onDuration(tile.contentId, seconds)
-                    if (!core.shouldShow({ durationSec: seconds }, remainingSec)) continue
+                    //a partly watched video is judged by the time it has left, not its full length
+                    if (!core.shouldShow({ durationSec: seconds, percentWatched: tiles.getTileProgress(tile) }, remainingSec)) continue
                 }
 
                 //desktop videos know their length from lengthText; ones without it (live, shorts) stay
@@ -78,7 +82,7 @@ function pruneResponse(node, remainingSec, options = {}) {
                     let seconds = tiles.getVideoLength(video)
 
                     if (video.videoId && seconds !== null && options.onDuration) options.onDuration(video.videoId, seconds)
-                    if (seconds !== null && !core.shouldShow({ durationSec: seconds }, remainingSec)) continue
+                    if (seconds !== null && !core.shouldShow({ durationSec: seconds, percentWatched: tiles.getVideoProgress(video) }, remainingSec)) continue
                 }
 
                 //a shelf whose videos were all filtered out would render as an empty row

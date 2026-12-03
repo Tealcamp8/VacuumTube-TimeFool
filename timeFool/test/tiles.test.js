@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 
-const { textOf, parseDuration, getTileDuration, getVideoLength } = require('../packages/youtube-tv/tiles.js')
+const { textOf, parseDuration, getTileDuration, getVideoLength, getTileProgress, getVideoProgress } = require('../packages/youtube-tv/tiles.js')
 
 function tile(overlays, contentType = 'TILE_CONTENT_TYPE_VIDEO') {
     return {
@@ -12,6 +12,10 @@ function tile(overlays, contentType = 'TILE_CONTENT_TYPE_VIDEO') {
 
 function timeStatus(text, style = 'DEFAULT') {
     return { thumbnailOverlayTimeStatusRenderer: { text, style } }
+}
+
+function resumeOverlay(percent) {
+    return { thumbnailOverlayResumePlaybackRenderer: { percentDurationWatched: percent } }
 }
 
 test('parseDuration reads minute and hour durations', () => {
@@ -66,4 +70,18 @@ test('getVideoLength returns null when a desktop video has no length', () => {
     assert.equal(getVideoLength({}), null)
     assert.equal(getVideoLength({ lengthText: { simpleText: 'LIVE' } }), null)
     assert.equal(getVideoLength(null), null)
+})
+
+test('getTileProgress reads the resume overlay of a tv tile', () => {
+    assert.equal(getTileProgress(tile([ resumeOverlay(42), timeStatus({ simpleText: '1:02:33' }) ])), 42)
+    assert.equal(getTileProgress(tile([ timeStatus({ simpleText: '5:00' }) ])), null)
+    assert.equal(getTileProgress(tile([ resumeOverlay(0) ])), null)
+    assert.equal(getTileProgress(tile([ resumeOverlay(150) ])), 100)
+    assert.equal(getTileProgress(null), null)
+})
+
+test('getVideoProgress reads the resume overlay of a desktop renderer', () => {
+    assert.equal(getVideoProgress({ thumbnailOverlays: [ resumeOverlay(10) ] }), 10)
+    assert.equal(getVideoProgress({ lengthText: { simpleText: '10:00' } }), null)
+    assert.equal(getVideoProgress(null), null)
 })

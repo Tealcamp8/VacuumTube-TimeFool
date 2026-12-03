@@ -14,6 +14,7 @@ export const {
     createSession,
     isValidSession,
     remainingSeconds,
+    timeLeftIn,
     normalizeLayout,
     rewindFloor,
     shouldShow,

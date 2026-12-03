@@ -46,6 +46,31 @@ function getTileDuration(tile) {
     return null
 }
 
+//how much of a video the resume overlay says has been watched (0-100), or null when there is none.
+//youtube only puts this on partly watched videos (the continue watching shelf and search history), and
+//nothing else in a feed says how far into a video you are
+function watchedPercent(overlays) {
+    for (let overlay of overlays || []) {
+        let resume = overlay?.thumbnailOverlayResumePlaybackRenderer
+        if (!resume) continue
+
+        let percent = Number(resume.percentDurationWatched)
+        if (Number.isFinite(percent) && percent > 0) return Math.min(100, percent)
+    }
+
+    return null
+}
+
+//the watched percentage of a tv tile
+function getTileProgress(tile) {
+    return watchedPercent(tile?.header?.tileHeaderRenderer?.thumbnailOverlays)
+}
+
+//the watched percentage of a desktop renderer, which keeps its overlays on the renderer itself
+function getVideoProgress(renderer) {
+    return watchedPercent(renderer?.thumbnailOverlays)
+}
+
 //desktop renderers (videoRenderer and friends) carry the length as lengthText instead of a tile overlay
 function getVideoLength(renderer) {
     if (!renderer) return null
@@ -53,5 +78,5 @@ function getVideoLength(renderer) {
     return parseDuration(textOf(renderer.lengthText))
 }
 
-Object.assign(exports, { textOf, parseDuration, getTileDuration, getVideoLength })
+Object.assign(exports, { textOf, parseDuration, getTileDuration, getVideoLength, getTileProgress, getVideoProgress })
 })(typeof module !== 'undefined' && module.exports ? module.exports : (globalThis.TimeFoolTiles = {}))

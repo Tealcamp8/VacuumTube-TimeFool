@@ -23,6 +23,19 @@ function shelf(items) {
     return { shelfRenderer: { content: { horizontalListRenderer: { items } } } }
 }
 
+function resumeTile(id, durationText, percent) {
+    let item = videoTile(id, durationText)
+    item.tileRenderer.header.tileHeaderRenderer.thumbnailOverlays.push({
+        thumbnailOverlayResumePlaybackRenderer: { percentDurationWatched: percent }
+    })
+
+    return item
+}
+
+function tileIds(shelfItem) {
+    return shelfItem.shelfRenderer.content.horizontalListRenderer.items.map((item) => item.tileRenderer.contentId)
+}
+
 test('pruneResponse keeps videos that fit and drops the ones that do not', () => {
     let response = {
         contents: [
@@ -73,6 +86,18 @@ test('pruneResponse walks nested grids and leaves everything else alone', () => 
 
     assert.equal(pruned.contents[0].gridRenderer.items.length, 1)
     assert.equal(pruned.contents[1].sectionListRenderer.contents[0].shelfRenderer.content.horizontalListRenderer.items.length, 1)
+})
+
+test('pruneResponse judges a partly watched video by the time left in it', () => {
+    let response = { contents: [ shelf([
+        resumeTile('mostly-watched', '1:00:00', 95),
+        resumeTile('barely-started', '1:00:00', 5),
+        videoTile('unwatched-long', '1:00:00')
+    ]) ] }
+
+    let pruned = pruneResponse(response, 600)
+
+    assert.deepEqual(tileIds(pruned.contents[0]), [ 'mostly-watched' ])
 })
 
 test('pruneResponse handles empty and malformed trees', () => {

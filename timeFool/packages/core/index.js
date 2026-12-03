@@ -122,12 +122,25 @@ function feedIsStale(filteredSec, remainingSec, minDropSec = 60) {
     return filteredSec - remainingSec >= minDropSec
 }
 
+//how long a video still has to run: its full length, or the rest of a partly watched one. the resume
+//overlay only appears on videos with history, so anything else counts from the start
+function timeLeftIn(meta) {
+    if (!Number.isFinite(meta?.durationSec)) return null
+
+    let percent = Number(meta.percentWatched)
+    if (Number.isFinite(percent) && percent > 0) {
+        return meta.durationSec * (1 - Math.min(100, percent) / 100)
+    }
+
+    return meta.durationSec
+}
+
 function shouldShow(meta, remaining) {
     if (remaining === null || remaining === undefined) return true
     if (!meta || meta.live === true) return true
     if (!Number.isFinite(meta.durationSec)) return true
 
-    return meta.durationSec <= remaining
+    return timeLeftIn(meta) <= remaining
 }
 
 /*
@@ -259,6 +272,7 @@ Object.assign(exports, {
     createSession,
     isValidSession,
     remainingSeconds,
+    timeLeftIn,
     normalizeLayout,
     rewindFloor,
     timeLeftText,
