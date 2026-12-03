@@ -46,6 +46,7 @@ function createElectronHost(options = {}) {
                 defaultMinutes: config.time_limit_minutes,
                 presets: config.time_limit_presets,
                 layout: core.normalizeLayout(config.time_limit_layout),
+                includeProgress: config.time_limit_show_in_progress !== false,
                 limitRewind: config.time_limit_limit_rewind !== false,
                 allowPausing: config.time_limit_allow_pausing !== false
             }

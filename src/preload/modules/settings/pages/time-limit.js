@@ -73,6 +73,7 @@ module.exports = {
             {
                 title: text.behaviour,
                 rows: [
+                    { type: 'toggle', key: 'time_limit_show_in_progress' },
                     { type: 'toggle', key: 'time_limit_limit_rewind' },
                     { type: 'toggle', key: 'time_limit_allow_pausing' }
                 ]

@@ -99,13 +99,14 @@ function normalizeLayout(value) {
     return value === 'side' ? 'side' : 'center'
 }
 
-//the earliest position a video may be rewound to: no further back than the time left
-function rewindFloor(from, remainingSec) {
-    if (!Number.isFinite(from)) return 0
+//the earliest position a video may be rewound to: rewinding stops where the time left in the
+//video would equal the time left on the timer, so the same minutes can't be watched twice
+function rewindFloor(durationSec, remainingSec) {
+    if (!Number.isFinite(durationSec) || durationSec <= 0) return 0
     if (remainingSec === null || remainingSec === undefined) return 0
     if (!Number.isFinite(remainingSec)) return 0
 
-    return Math.max(0, from - Math.max(0, remainingSec))
+    return Math.max(0, durationSec - Math.max(0, remainingSec))
 }
 
 //the badge shown while browsing: the time left, rounded up to a whole minute
@@ -123,24 +124,24 @@ function feedIsStale(filteredSec, remainingSec, minDropSec = 60) {
 }
 
 //how long a video still has to run: its full length, or the rest of a partly watched one. the resume
-//overlay only appears on videos with history, so anything else counts from the start
-function timeLeftIn(meta) {
+//overlay only appears on videos with history, and a finished video has nothing left to offer, so both
+//count from the start. options.includeProgress = false ignores history entirely
+function timeLeftIn(meta, options) {
     if (!Number.isFinite(meta?.durationSec)) return null
+    if (options?.includeProgress === false) return meta.durationSec
 
     let percent = Number(meta.percentWatched)
-    if (Number.isFinite(percent) && percent > 0) {
-        return meta.durationSec * (1 - Math.min(100, percent) / 100)
-    }
+    if (!Number.isFinite(percent) || percent <= 0 || percent >= 100) return meta.durationSec
 
-    return meta.durationSec
+    return meta.durationSec * (1 - percent / 100)
 }
 
-function shouldShow(meta, remaining) {
+function shouldShow(meta, remaining, options) {
     if (remaining === null || remaining === undefined) return true
     if (!meta || meta.live === true) return true
     if (!Number.isFinite(meta.durationSec)) return true
 
-    return timeLeftIn(meta) <= remaining
+    return timeLeftIn(meta, options) <= remaining
 }
 
 /*
@@ -190,21 +191,20 @@ function decide(state) {
         return actions
     }
 
-    //pausing can be turned off, so the budget cannot be paused away
-    if (video.paused && state.allowPausing === false) {
-        actions.push({ type: 'resume' })
+    let left = Number.isFinite(video.duration) && video.duration > 0
+        ? video.duration - (video.currentTime || 0)
+        : null
+
+    //pausing can be turned off, but only matters while the video has at least as much left as the
+    //timer: a video that can finish first costs nothing to pause, so it is left alone
+    if (video.paused && state.allowPausing === false && remaining > 0 && left !== null && left >= remaining) {
+        actions.push({ type: 'resume', pauseBlocked: true })
         return actions
     }
 
-    //the timer running out must never cut a video short, so resume a paused video it would outlive
-    if (video.paused) {
-        let left = Number.isFinite(video.duration) && video.duration > 0
-            ? video.duration - (video.currentTime || 0)
-            : null
-
-        //resume when the timer would expire before this video ends, or when it already has
-        if (remaining <= 0 || (left !== null && remaining <= left)) actions.push({ type: 'resume' })
-    }
+    //the timer running out must never cut a video short, so a video paused after it expired is
+    //resumed to finish. otherwise pausing is left alone, whether it is allowed or not
+    if (video.paused && remaining <= 0) actions.push({ type: 'resume' })
 
     return actions
 }

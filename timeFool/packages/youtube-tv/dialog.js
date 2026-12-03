@@ -144,6 +144,82 @@ const BADGE_STYLE = `
 }
 `
 
+const REWIND_STYLE = `
+:host {
+    position: fixed;
+    z-index: 2147483645;
+    display: block;
+    pointer-events: none;
+}
+
+.tf-locked {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+    width: 0;
+    border-radius: 2px;
+    background: rgba(0, 0, 0, 0.9);
+}
+`
+
+//a black cover for the part of the progress bar that rewinding can no longer reach, drawn over the
+//player's own progress bar so the limit is visible. the player owns the bar, so it is looked up each
+//time instead of being held on to
+function createRewindShade() {
+    let host = null
+    let locked = null
+
+    function ensure() {
+        if (host) return
+
+        host = createElement('div')
+        let shadow = host.attachShadow({ mode: 'open' })
+
+        let style = document.createElement('style')
+        style.textContent = REWIND_STYLE
+
+        locked = createElement('div', 'tf-locked')
+        shadow.append(style, locked)
+
+        ;(document.body || document.documentElement).appendChild(host)
+        host.style.display = 'none'
+    }
+
+    function progressBar() {
+        return document.querySelector('.ytp-progress-bar-container') || document.querySelector('.ytp-progress-bar')
+    }
+
+    return {
+        show(fraction) {
+            let bar = progressBar()
+            if (!bar) return this.hide()
+
+            let rect = bar.getBoundingClientRect()
+            if (!rect.width || !rect.height) return this.hide()
+
+            ensure()
+
+            host.style.display = 'block'
+            host.style.left = rect.left + 'px'
+            host.style.top = rect.top + 'px'
+            host.style.width = rect.width + 'px'
+            host.style.height = rect.height + 'px'
+
+            let width = Math.max(0, Math.min(1, Number(fraction) || 0))
+            locked.style.width = Math.round(width * rect.width) + 'px'
+        },
+        hide() {
+            if (host) host.style.display = 'none'
+        },
+        destroy() {
+            if (host) host.remove()
+            host = null
+            locked = null
+        }
+    }
+}
+
 //a small pill in the corner with the time left, shown on interaction and faded out again
 function createTimerBadge(options = {}) {
     let host = document.createElement('div')
@@ -421,5 +497,5 @@ function createDialog(options = {}) {
     }
 }
 
-Object.assign(exports, { createDialog, createTimerBadge })
+Object.assign(exports, { createDialog, createTimerBadge, createRewindShade })
 })(typeof module !== 'undefined' && module.exports ? module.exports : (globalThis.TimeFoolDialog = {}))

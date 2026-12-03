@@ -187,7 +187,11 @@
         },
         "time_limit_allow_pausing": {
             "title": "Allow pausing",
-            "description": "When off, a paused video is resumed so the time limit can't be paused away"
+            "description": "When off, pausing a video that has more left than the timer is undone, so the time limit can't be paused away"
+        },
+        "time_limit_show_in_progress": {
+            "title": "Count videos in progress",
+            "description": "Judge a partly watched video by how much of it is left instead of its full length, so a nearly finished video can still fit"
         },
         "time_limit": {
             "title": "Time Limit",
@@ -199,6 +203,8 @@
             "how_description": "After you choose your profile, VacuumTube asks how long you want to watch for. Videos that don't fit are hidden. Live streams, podcasts and music can be watched without a timer. When a video ends, it shows the time left and asks whether to leave or keep watching. If the time runs out during a video, the video finishes first and then VacuumTube closes",
             "relaunch": "Changing the default takes effect from the next launch",
             "video_too_long": "This video is longer than the time limit",
+            "pause_blocked_title": "Pausing is off",
+            "pause_blocked_text": "This video has more left than the timer, so pausing would only use up the time",
             "blocked_title": "Time Limit",
             "prompt_title": "How long do you want to watch for?",
             "prompt_message": "Only videos that fit in the time are shown",

@@ -100,6 +100,14 @@ test('pruneResponse judges a partly watched video by the time left in it', () =>
     assert.deepEqual(tileIds(pruned.contents[0]), [ 'mostly-watched' ])
 })
 
+test('pruneResponse judges partly watched videos by their full length when the option is off', () => {
+    let response = { contents: [ shelf([ resumeTile('mostly-watched', '1:00:00', 95) ]) ] }
+
+    let pruned = pruneResponse(response, 600, { includeProgress: false })
+
+    assert.equal(pruned.contents.length, 0)
+})
+
 test('pruneResponse handles empty and malformed trees', () => {
     assert.equal(pruneResponse(null, 300), null)
     assert.deepEqual(pruneResponse([], 300), [])

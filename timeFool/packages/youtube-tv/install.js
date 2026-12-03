@@ -55,6 +55,7 @@ function install(host) {
         container: host.dialogContainer,
         layout: () => core.normalizeLayout(config().layout)
     })
+    let rewindShade = dialog.createRewindShade ? dialog.createRewindShade() : null
 
     let promptShown = false
     let sawAccountSelector = false
@@ -307,6 +308,19 @@ function install(host) {
                 console.error('[timeFool] Failed to resume the video', err)
             })
 
+            //pausing was only stopped because this video would outlast the timer, so say so
+            if (action.pauseBlocked) {
+                let text = strings()
+
+                try {
+                    host.toast?.(text.pause_blocked_title, text.pause_blocked_text)
+                } catch (err) {
+                    console.error('[timeFool] Failed to show the pause toast', err)
+                }
+
+                showTimerBadge()
+            }
+
             return
         }
 
@@ -353,7 +367,6 @@ function install(host) {
 
     let endedVideo = null
     let seekVideo = null
-    let furthestPosition = null
 
     //catch the end of a video as it happens rather than on the next tick, since desktop autoplays the next one quickly
     function bindEnded(video) {
@@ -379,26 +392,40 @@ function install(host) {
         seekVideo?.addEventListener('seeked', onSeeked)
     }
 
-    //the furthest point watched, so repeated small rewinds cannot add up past the budget either
-    function trackFurthest() {
-        let position = videoElement?.currentTime
-        if (!Number.isFinite(position)) return
-
-        furthestPosition = furthestPosition === null ? position : Math.max(furthestPosition, position)
-    }
-
+    //rewinding stops where the rest of the video would equal the time left on the timer
     function onSeeked() {
         if (!limitRewind() || !videoElement) return
 
         let limit = remaining()
         let position = videoElement.currentTime
+        let duration = videoElement.duration
 
-        if (limit === null || furthestPosition === null || !Number.isFinite(position)) return
+        if (limit === null || !Number.isFinite(position)) return
 
-        let earliest = core.rewindFloor(furthestPosition, limit)
+        let earliest = core.rewindFloor(duration, limit)
         if (position >= earliest) return
 
         videoElement.currentTime = earliest
+    }
+
+    //black out the part of the progress bar that rewinding can no longer reach
+    function showRewindShade(limit, onWatchPage) {
+        let duration = videoElement?.duration
+
+        if (!rewindShade || !onWatchPage || !limitRewind() || limit === null) {
+            rewindShade?.hide()
+            return
+        }
+
+        if (!Number.isFinite(duration) || duration <= 0) {
+            rewindShade.hide()
+            return
+        }
+
+        let floor = core.rewindFloor(duration, limit)
+
+        if (floor <= 0) rewindShade.hide()
+        else rewindShade.show(floor / duration)
     }
 
     function runTick() {
@@ -429,21 +456,18 @@ function install(host) {
                 if (id && id !== activeVideoId) {
                     activeVideoId = id
                     activeVideoStartedAt = now()
-                    furthestPosition = null
                 }
-
-                if (!videoElement.seeking) trackFurthest()
             }
         } else {
             videoElement = null
             activeVideoId = null
-            furthestPosition = null
             endPrompted = false
             bindEnded(null)
             bindSeeked(null)
         }
 
         maybeReloadStaleFeed(limit, onWatchPage)
+        showRewindShade(limit, onWatchPage)
 
         if (badgeVisible && badge) badge.show(core.timeLeftText(limit, strings()))
 
@@ -508,7 +532,8 @@ function install(host) {
 
             try {
                 let json = filter.pruneResponse(JSON.parse(text), limit, {
-                    onDuration: (id, seconds) => durations.set(id, seconds)
+                    onDuration: (id, seconds) => durations.set(id, seconds),
+                    includeProgress: config().includeProgress !== false
                 })
 
                 return JSON.stringify(json)
@@ -533,6 +558,7 @@ function install(host) {
                 document.removeEventListener('pointerdown', badgeHandler, true)
             }
             badge?.destroy()
+            rewindShade?.destroy()
             unhook?.()
             dialogHandle.destroy()
         }

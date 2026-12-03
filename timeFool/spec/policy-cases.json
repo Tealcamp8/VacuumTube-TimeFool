@@ -51,13 +51,13 @@
         "expect": []
     },
     {
-        "name": "a paused video that would outlive the timer is resumed",
+        "name": "a paused video that would outlive the timer stays paused while pausing is allowed",
         "state": {
             "remainingSec": 60,
             "onWatchPage": true,
             "video": { "id": "a", "durationSec": 600, "ended": false, "paused": true, "currentTime": 100, "duration": 600, "startedMsAgo": 60000, "blocked": false, "prompted": false }
         },
-        "expect": [ { "type": "resume" } ]
+        "expect": []
     },
     {
         "name": "a paused video that ends before the timer stays paused",
@@ -69,14 +69,24 @@
         "expect": []
     },
     {
-        "name": "pausing can be turned off, so a paused video is resumed",
+        "name": "pausing can be turned off, so a video that would outlive the timer is resumed",
+        "state": {
+            "remainingSec": 600,
+            "onWatchPage": true,
+            "allowPausing": false,
+            "video": { "id": "a", "durationSec": 1800, "ended": false, "paused": true, "currentTime": 900, "duration": 1800, "startedMsAgo": 60000, "blocked": false, "prompted": false }
+        },
+        "expect": [ { "type": "resume", "pauseBlocked": true } ]
+    },
+    {
+        "name": "pausing can be turned off, but a video that ends before the timer keeps pausing",
         "state": {
             "remainingSec": 600,
             "onWatchPage": true,
             "allowPausing": false,
             "video": { "id": "a", "durationSec": 300, "ended": false, "paused": true, "currentTime": 60, "duration": 300, "startedMsAgo": 60000, "blocked": false, "prompted": false }
         },
-        "expect": [ { "type": "resume" } ]
+        "expect": []
     },
     {
         "name": "an expired timer resumes a paused video so it can finish",

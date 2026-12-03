@@ -25,29 +25,37 @@ test('normalizePresets keeps any minute value, not just the old increments', () 
     assert.deepEqual(core.normalizePresets([ 2.4, 89.6 ]), [ 2, 90 ])
 })
 
-test('rewindFloor keeps a rewind inside the time left', () => {
-    assert.equal(core.rewindFloor(600, 300), 300)
-    assert.equal(core.rewindFloor(100, 300), 0)
+test('rewindFloor stops rewinding where the video left equals the timer left', () => {
+    assert.equal(core.rewindFloor(3600, 600), 3000)
+    assert.equal(core.rewindFloor(300, 600), 0)
     assert.equal(core.rewindFloor(0, 300), 0)
-    assert.equal(core.rewindFloor(600, null), 0)
-    assert.equal(core.rewindFloor(600, 0), 600)
+    assert.equal(core.rewindFloor(3600, null), 0)
+    assert.equal(core.rewindFloor(3600, 0), 3600)
     assert.equal(core.rewindFloor(Number.NaN, 300), 0)
 })
 
-test('decide resumes a paused video when pausing is turned off', () => {
+test('decide only stops pausing when the video would outlast the timer', () => {
     let state = {
         remainingSec: 600,
         onWatchPage: true,
         allowPausing: false,
         video: {
-            id: 'a', durationSec: 300, ended: false, paused: true,
-            currentTime: 60, duration: 300, startedMsAgo: 60000,
+            id: 'a', durationSec: 1800, ended: false, paused: true,
+            currentTime: 60, duration: 1800, startedMsAgo: 60000,
             blocked: false, prompted: false
         }
     }
 
-    assert.deepEqual(core.decide(state), [ { type: 'resume' } ])
+    //1740 seconds left against a 600 second timer, so pausing would only use up the time
+    assert.deepEqual(core.decide(state), [ { type: 'resume', pauseBlocked: true } ])
+
+    //a video that can finish first costs nothing to pause, so it is left alone
+    let short = { ...state, video: { ...state.video, durationSec: 300, duration: 300 } }
+    assert.deepEqual(core.decide(short), [])
     assert.deepEqual(core.decide({ ...state, allowPausing: true }), [])
+
+    //when the timer is already up the video is resumed whether pausing is allowed or not
+    assert.deepEqual(core.decide({ ...state, remainingSec: 0 }), [ { type: 'resume' } ])
 })
 
 test('normalizeLayout falls back to the middle of the screen', () => {
@@ -91,11 +99,25 @@ test('shouldShow judges a video by its length only when the length is known', ()
     assert.equal(core.shouldShow({}, 60), true)
 })
 
+test('shouldShow counts a finished video by its full length, not the little left to rewatch', () => {
+    assert.equal(core.shouldShow({ durationSec: 7200, percentWatched: 100 }, 600), false)
+    assert.equal(core.shouldShow({ durationSec: 7200, percentWatched: 100 }, 7200), true)
+    assert.equal(core.shouldShow({ durationSec: 7200, percentWatched: 95 }, 600), true)
+})
+
+test('shouldShow ignores watch history when counting videos in progress is off', () => {
+    let meta = { durationSec: 7200, percentWatched: 95 }
+
+    assert.equal(core.shouldShow(meta, 600, { includeProgress: true }), true)
+    assert.equal(core.shouldShow(meta, 600, { includeProgress: false }), false)
+    assert.equal(core.timeLeftIn(meta, { includeProgress: false }), 7200)
+})
+
 test('shouldShow judges a partly watched video by the time left in it', () => {
     assert.equal(core.shouldShow({ durationSec: 10800, percentWatched: 95 }, 600), true)
     assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 25 }, 600), false)
     assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 50 }, 600), true)
-    assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 100 }, 60), true)
+    assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: 100 }, 60), false) //finished videos count from the start
     assert.equal(core.shouldShow({ durationSec: 1200, percentWatched: null }, 600), false)
 })
 

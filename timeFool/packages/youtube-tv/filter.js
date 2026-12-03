@@ -73,7 +73,8 @@ function pruneResponse(node, remainingSec, options = {}) {
 
                     if (tile.contentId && options.onDuration) options.onDuration(tile.contentId, seconds)
                     //a partly watched video is judged by the time it has left, not its full length
-                    if (!core.shouldShow({ durationSec: seconds, percentWatched: tiles.getTileProgress(tile) }, remainingSec)) continue
+                    let percent = options.includeProgress === false ? null : tiles.getTileProgress(tile)
+                    if (!core.shouldShow({ durationSec: seconds, percentWatched: percent }, remainingSec, options)) continue
                 }
 
                 //desktop videos know their length from lengthText; ones without it (live, shorts) stay
@@ -82,7 +83,8 @@ function pruneResponse(node, remainingSec, options = {}) {
                     let seconds = tiles.getVideoLength(video)
 
                     if (video.videoId && seconds !== null && options.onDuration) options.onDuration(video.videoId, seconds)
-                    if (seconds !== null && !core.shouldShow({ durationSec: seconds, percentWatched: tiles.getVideoProgress(video) }, remainingSec)) continue
+                    let percent = options.includeProgress === false ? null : tiles.getVideoProgress(video)
+                    if (seconds !== null && !core.shouldShow({ durationSec: seconds, percentWatched: percent }, remainingSec, options)) continue
                 }
 
                 //a shelf whose videos were all filtered out would render as an empty row
