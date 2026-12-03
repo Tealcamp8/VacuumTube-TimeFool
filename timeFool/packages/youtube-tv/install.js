@@ -75,6 +75,14 @@ function install(host) {
     let badgeVisible = false
     let badgeTimer = null
     let badgeHandler = null
+    let pressHandler = null
+    let keyHandler = null
+    let previewBar = null
+    let previewObserver = null
+    let measuredBar = null //the bar whose cursor geometry is cached
+    let measuredWindowSize = ''
+    let measuredWidth = 0
+    let measuredRootFont = 16
 
     function strings() {
         return core.resolveStrings(host.getStrings ? host.getStrings() : null)
@@ -392,6 +400,309 @@ function install(host) {
         seekVideo?.addEventListener('seeked', onSeeked)
     }
 
+    //the earliest position the bar may be moved to: where the rest of the video would equal the
+    //time left on the timer, or null when rewinding is free
+    function earliestPosition() {
+        if (!limitRewind()) return null
+
+        let limit = remaining()
+        let duration = videoElement?.duration
+
+        if (limit === null || !Number.isFinite(duration) || duration <= 0) return null
+
+        let floor = core.rewindFloor(duration, limit)
+        return floor > 0 ? floor : null
+    }
+
+    //leanback seeks through the player api, so the clamp goes there as well as on the seeked event.
+    //the player is replaced between videos, so it is bound again for each one
+    function bindSeekLimit() {
+        let player = document.querySelector('.html5-video-player')
+        if (!player || player.__timefoolSeekLimited) return
+
+        player.__timefoolSeekLimited = true
+
+        for (let method of [ 'seekTo', 'seekBy' ]) {
+            if (typeof player[method] !== 'function') continue
+
+            let original = player[method]
+
+            player[method] = function (seconds, ...rest) {
+                let floor = earliestPosition()
+
+                if (floor !== null) {
+                    if (method === 'seekTo' && Number(seconds) < floor) {
+                        seconds = floor
+                    } else if (method === 'seekBy' && Number(seconds) < 0) {
+                        let position = videoElement?.currentTime
+
+                        if (Number.isFinite(position) && position + Number(seconds) < floor) {
+                            seconds = floor - position
+                        }
+                    }
+                }
+
+                return original.call(this, seconds, ...rest)
+            }
+        }
+    }
+
+    //leanback moves the playhead through the video element itself when it confirms a seek, so the
+    //earliest position is enforced there too: anything assigned below it lands on it instead
+    function bindTimeLimit(video) {
+        if (!video || video.__timefoolTimeLimited) return
+
+        let descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')
+        if (!descriptor || !descriptor.get || !descriptor.set) return
+
+        video.__timefoolTimeLimited = true
+
+        Object.defineProperty(video, 'currentTime', {
+            configurable: true,
+            enumerable: descriptor.enumerable,
+            get() {
+                return descriptor.get.call(this)
+            },
+            set(seconds) {
+                let duration = this.duration
+                let limit = remaining()
+
+                if (limitRewind() && limit !== null && Number.isFinite(seconds) && Number.isFinite(duration) && duration > 0) {
+                    let floor = core.rewindFloor(duration, limit)
+
+                    if (floor > 0 && Number(seconds) < floor) seconds = floor
+                }
+
+                descriptor.set.call(this, seconds)
+            }
+        })
+    }
+
+    function scrubBar() {
+        return document.querySelector('ytlr-progress-bar')
+    }
+
+    //the playhead is moved by a transform, in rem or in px depending on who wrote it last
+    function playheadOffsetPx(head, rootFont) {
+        let transform = head.style.transform || ''
+
+        let rem = /translateX\(([-\d.]+)rem\)/.exec(transform)
+        if (rem) return Number(rem[1]) * (Number.isFinite(rootFont) && rootFont > 0 ? rootFont : 16)
+
+        let px = /translateX\(([-\d.]+)px\)/.exec(transform)
+        if (px) return Number(px[1])
+
+        let matrix = /matrix\(([^)]+)\)/.exec(getComputedStyle(head).transform)
+        return matrix ? Number(matrix[1].split(',')[4]) : NaN
+    }
+
+    //the slider's width and the root font size only change when the window does, so they are
+    //measured once per bar and window size rather than for every movement of the cursor. Measuring
+    //them here would otherwise force a layout on each pointer move while scrubbing
+    function scrubMetrics(bar) {
+        if (!bar) return null
+
+        let head = bar.querySelector('ytlr-playhead')
+        //videos with chapters render the filmstrip bar, which has no slider of its own
+        let slider = bar.querySelector('[idomkey="slider"]') || bar.querySelector('[idomkey="progress-bar"]')
+        let label = bar.querySelector('[idomkey="elapsedTime"]')
+
+        if (!head || !slider) return null
+
+        let size = `${window.innerWidth}x${window.innerHeight}`
+
+        if (bar !== measuredBar || size !== measuredWindowSize) {
+            let width = slider.getBoundingClientRect().width
+            let rootFont = parseFloat(getComputedStyle(document.documentElement).fontSize)
+
+            if (!(width > 0)) return null
+
+            measuredBar = bar
+            measuredWindowSize = size
+            measuredWidth = width
+            measuredRootFont = Number.isFinite(rootFont) && rootFont > 0 ? rootFont : 16
+        }
+
+        return { head, label, width: measuredWidth, rootFont: measuredRootFont }
+    }
+
+    //where the bar's cursor is: the preview while scrubbing, otherwise the video's own position
+    function playheadSeconds(bar) {
+        let duration = videoElement?.duration
+        let metrics = scrubMetrics(bar)
+
+        if (!metrics || !Number.isFinite(duration) || duration <= 0) return null
+
+        let offset = playheadOffsetPx(metrics.head, metrics.rootFont)
+        if (!Number.isFinite(offset)) return null
+
+        return Math.max(0, Math.min(duration, offset / metrics.width * duration))
+    }
+
+    function formatClock(seconds) {
+        let total = Math.max(0, Math.round(seconds))
+        let hours = Math.floor(total / 3600)
+        let minutes = Math.floor((total % 3600) / 60)
+        let rest = total % 60
+
+        if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
+
+        return `${minutes}:${String(rest).padStart(2, '0')}`
+    }
+
+    function setPlayheadSeconds(bar, seconds) {
+        let duration = videoElement?.duration
+        let metrics = scrubMetrics(bar)
+
+        if (!metrics || !Number.isFinite(duration) || duration <= 0) return
+
+        metrics.head.style.transform = `translateX(${(seconds / duration * metrics.width).toFixed(3)}px)`
+
+        if (metrics.label) metrics.label.textContent = formatClock(seconds)
+    }
+
+    //the preview the bar shows while scrubbing, or null when it is just following the video
+    function scrubPreview(bar) {
+        let video = videoElement
+        if (!video || !video.paused) return null
+
+        let position = playheadSeconds(bar)
+        if (position === null) return null
+        if (Math.abs(position - video.currentTime) < 0.25) return null //the bar is not previewing
+
+        return position
+    }
+
+    //rewinding previews before it seeks: the bar moves its own cursor until the seek is confirmed,
+    //so a preview past the earliest position is painted back onto it (and its time label)
+    function clampScrubPreview() {
+        let video = videoElement
+        if (!video || !video.paused) return //the bar only previews a seek while scrubbing
+        if (!isEnabled() || !limitRewind()) return
+
+        let duration = video.duration
+        let limit = remaining()
+        let bar = scrubBar()
+
+        if (!bar || !Number.isFinite(duration) || duration <= 0 || limit === null) return
+
+        let position = scrubPreview(bar)
+        if (position === null) return
+
+        let floor = core.rewindFloor(duration, limit)
+        if (floor <= 0 || position >= floor - 0.05) return
+
+        setPlayheadSeconds(bar, floor)
+    }
+
+    //the bar is rebuilt rather than reused across some pages, so the observer follows it
+    function bindScrubPreview() {
+        let bar = scrubBar()
+        if (bar === previewBar) return
+
+        if (previewObserver) previewObserver.disconnect()
+
+        previewBar = bar
+        previewObserver = null
+
+        if (!bar) return
+
+        scrubMetrics(bar) //measure the bar once, instead of on every movement of the cursor
+
+        previewObserver = new MutationObserver((records) => {
+            if (previewMoved(records)) clampScrubPreview()
+        })
+        previewObserver.observe(bar, { attributes: true, childList: true, characterData: true, subtree: true })
+    }
+
+    //the bar also changes its own classes and children while it is focused, which is not a move of
+    //the cursor: only a change to the playhead or its time label is clamped
+    function previewMoved(records) {
+        for (let record of records) {
+            let target = record.target
+
+            if (target && target.nodeType === Node.TEXT_NODE) target = target.parentNode
+            if (!target || !target.closest) continue
+
+            if (target.closest('ytlr-playhead') || target.closest('[idomkey="time-label"]')) return true
+        }
+
+        return false
+    }
+
+    //the left arrow at the black part of the bar would move the cursor into it, so the press is
+    //swallowed there entirely instead of being let through and snapped back afterwards
+    function onRewindKey(event) {
+        if (event.altKey || event.ctrlKey || event.metaKey) return
+        if (event.key !== 'ArrowLeft' && event.key !== 'Left' && event.keyCode !== 37) return
+
+        if (dialogHandle.isOpen()) return //the prompt uses the arrows itself
+        if (host.isSettingsOpen && host.isSettingsOpen()) return
+        if (!isEnabled() || !isWatchPage() || !videoElement) return
+        if (!limitRewind()) return
+
+        let target = event.target
+        if (target && (target.isContentEditable || /^(input|textarea|select)$/i.test(target.tagName || ''))) return
+
+        let duration = videoElement.duration
+        let limit = remaining()
+
+        if (limit === null || !Number.isFinite(duration) || duration <= 0) return
+
+        let floor = core.rewindFloor(duration, limit)
+        if (floor <= 0) return
+
+        let position = videoElement.currentTime
+
+        //the playhead only tracks the bar while a scrub previews a seek, and is stale otherwise
+        if (videoElement.paused) {
+            let bar = scrubBar()
+            let preview = bar ? playheadSeconds(bar) : null
+
+            if (preview !== null && Math.abs(preview - videoElement.currentTime) > 0.25) position = preview
+        }
+
+        if (position > floor + 0.25) return
+
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation?.()
+    }
+
+    function installRewindKeys() {
+        if (keyHandler) return
+
+        keyHandler = (event) => onRewindKey(event)
+        window.addEventListener('keydown', keyHandler, true)
+    }
+
+    //a press on the black part of the bar would move the cursor there, so it is stopped instead
+    function onRewindPress(event) {
+        let bar = event.target?.closest?.('ytlr-progress-bar, ytlr-multi-markers-player-bar-renderer')
+        if (!bar) return
+
+        let floor = earliestPosition()
+        if (floor === null) return
+
+        let rect = bar.getBoundingClientRect()
+        if (!rect.width) return
+
+        let fraction = (event.clientX - rect.left) / rect.width
+        if (fraction >= floor / videoElement.duration) return
+
+        event.preventDefault()
+        event.stopPropagation()
+        event.stopImmediatePropagation?.()
+    }
+
+    function installRewindPress() {
+        if (pressHandler) return
+
+        pressHandler = (event) => onRewindPress(event)
+        document.addEventListener('pointerdown', pressHandler, true)
+        document.addEventListener('mousedown', pressHandler, true)
+    }
+
     //rewinding stops where the rest of the video would equal the time left on the timer
     function onSeeked() {
         if (!limitRewind() || !videoElement) return
@@ -466,8 +777,12 @@ function install(host) {
             bindSeeked(null)
         }
 
+        bindSeekLimit()
+        bindTimeLimit(videoElement)
+        bindScrubPreview()
         maybeReloadStaleFeed(limit, onWatchPage)
         showRewindShade(limit, onWatchPage)
+        clampScrubPreview()
 
         if (badgeVisible && badge) badge.show(core.timeLeftText(limit, strings()))
 
@@ -546,6 +861,8 @@ function install(host) {
 
     let unhook = installResponseHook()
     installBadge()
+    installRewindPress()
+    installRewindKeys()
     tick = setInterval(runTick, TICK_MS)
 
     return {
@@ -556,6 +873,16 @@ function install(host) {
             if (badgeHandler) {
                 document.removeEventListener('keydown', badgeHandler, true)
                 document.removeEventListener('pointerdown', badgeHandler, true)
+            }
+            if (pressHandler) {
+                document.removeEventListener('pointerdown', pressHandler, true)
+                document.removeEventListener('mousedown', pressHandler, true)
+            }
+            if (keyHandler) {
+                window.removeEventListener('keydown', keyHandler, true)
+            }
+            if (previewObserver) {
+                previewObserver.disconnect()
             }
             badge?.destroy()
             rewindShade?.destroy()

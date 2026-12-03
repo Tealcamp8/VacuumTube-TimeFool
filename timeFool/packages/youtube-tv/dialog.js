@@ -144,78 +144,85 @@ const BADGE_STYLE = `
 }
 `
 
-const REWIND_STYLE = `
-:host {
-    position: fixed;
-    z-index: 2147483645;
-    display: block;
-    pointer-events: none;
-}
-
-.tf-locked {
+//the locked part of the progress bar is painted with css, the same way sponsorblock tints its
+//segments. leanback rerenders the bar and would drop any element added to it, so the shade has to be
+//a style rather than an element. sponsorblock owns ::after on the slider, so the shade uses ::before
+const REWIND_BASE = `
+ytlr-progress-bar [idomkey="slider"]::before,
+ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]::before {
+    content: '';
     position: absolute;
-    top: 0;
-    left: 0;
-    height: 100%;
-    width: 0;
-    border-radius: 2px;
-    background: rgba(0, 0, 0, 0.9);
+    inset: 0;
+    pointer-events: none;
+    z-index: 3;
+    background: none;
 }
 `
 
-//a black cover for the part of the progress bar that rewinding can no longer reach, drawn over the
-//player's own progress bar so the limit is visible. the player owns the bar, so it is looked up each
-//time instead of being held on to
+const REWIND_STYLE_ID = 'timefool-rewind-shade'
+
 function createRewindShade() {
-    let host = null
-    let locked = null
+    let style = null
 
-    function ensure() {
-        if (host) return
+    //videos with chapters paint the bar as a row of chapter segments, so the shade cannot be one
+    //gradient across the whole bar: each chapter gets the part of itself that is left of the shade
+    function chapterShade(percent) {
+        let chapters = [...document.querySelectorAll('ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]')]
+        if (!chapters.length) return ''
 
-        host = createElement('div')
-        let shadow = host.attachShadow({ mode: 'open' })
+        let spans = chapters.map((chapter) => {
+            let rect = chapter.getBoundingClientRect()
+            return { key: chapter.getAttribute('idomkey'), start: rect.left, end: rect.right }
+        })
 
-        let style = document.createElement('style')
-        style.textContent = REWIND_STYLE
+        let start = Math.min(...spans.map((span) => span.start))
+        let end = Math.max(...spans.map((span) => span.end))
+        let width = end - start
 
-        locked = createElement('div', 'tf-locked')
-        shadow.append(style, locked)
+        if (!(width > 0)) return ''
 
-        ;(document.body || document.documentElement).appendChild(host)
-        host.style.display = 'none'
+        let floor = start + width * Math.max(0, Math.min(1, percent / 100))
+
+        return spans.map((span) => {
+            let spanWidth = span.end - span.start
+            let share = spanWidth > 0 ? Math.max(0, Math.min(1, (Math.min(span.end, floor) - span.start) / spanWidth)) * 100 : 0
+            share = Math.round(share * 100) / 100
+
+            return `
+ytlr-multi-markers-player-bar-renderer [idomkey="${span.key}"]::before {
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.75) ${share}%, transparent ${share}%, transparent 100%);
+}`
+        }).join('')
     }
 
-    function progressBar() {
-        return document.querySelector('.ytp-progress-bar-container') || document.querySelector('.ytp-progress-bar')
+    function ensure() {
+        if (style) return
+
+        style = document.createElement('style')
+        style.id = REWIND_STYLE_ID
+        ;(document.head || document.documentElement).appendChild(style)
+        style.textContent = REWIND_BASE
     }
 
     return {
+        //fraction of the bar, from the start, that rewinding can no longer reach
         show(fraction) {
-            let bar = progressBar()
-            if (!bar) return this.hide()
-
-            let rect = bar.getBoundingClientRect()
-            if (!rect.width || !rect.height) return this.hide()
-
             ensure()
 
-            host.style.display = 'block'
-            host.style.left = rect.left + 'px'
-            host.style.top = rect.top + 'px'
-            host.style.width = rect.width + 'px'
-            host.style.height = rect.height + 'px'
+            let percent = Math.round(Math.max(0, Math.min(1, Number(fraction) || 0)) * 10000) / 100
 
-            let width = Math.max(0, Math.min(1, Number(fraction) || 0))
-            locked.style.width = Math.round(width * rect.width) + 'px'
+            style.textContent = REWIND_BASE + `
+ytlr-progress-bar [idomkey="slider"]::before {
+    background: linear-gradient(to right, rgba(0, 0, 0, 0.75) 0%, rgba(0, 0, 0, 0.75) ${percent}%, transparent ${percent}%, transparent 100%);
+}
+` + chapterShade(percent)
         },
         hide() {
-            if (host) host.style.display = 'none'
+            if (style) style.textContent = REWIND_BASE
         },
         destroy() {
-            if (host) host.remove()
-            host = null
-            locked = null
+            if (style) style.remove()
+            style = null
         }
     }
 }
