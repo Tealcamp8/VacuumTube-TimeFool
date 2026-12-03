@@ -40,7 +40,17 @@ const permissions = require('./permissions.js')
 const updater = require('./updater.js')
 const userstyles = require('./userstyles.js')
 const ua = require('./ua.js')
-const webhooks = require('./webhooks.js')
+//the webhooks bridge is not needed to start, so a build without it (or without its sdk) still runs
+let webhooks = {
+    send: () => {},
+    sendEvent: async () => null
+}
+
+try {
+    webhooks = require('./webhooks.js')
+} catch (err) {
+    console.error('[Webhooks] Disabled', err.message)
+}
 
 //code
 const youtubeUrl = 'https://www.youtube.com/tv'
