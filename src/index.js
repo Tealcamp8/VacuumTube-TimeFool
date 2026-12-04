@@ -369,6 +369,7 @@ async function createWindow() {
     win = new electron.BrowserWindow({
         width,
         height,
+        useContentSize: true, //width and height are the content area, which is what the ratio below holds
         backgroundColor: '#282828',
         fullscreen, //this sometimes doesn't work for people, so it's repeated below
         fullscreenable: true, //explicitly enable fullscreen functionality on macOS
@@ -386,13 +387,17 @@ async function createWindow() {
         title: 'VacuumTube'
     })
 
-    // Ensure the *content* area (excluding OS window borders) stays 16:9 on all platforms.
+    // Keep the *content* area (excluding OS window borders) at the ratio it was opened with.
+    // Electron only applies this on macOS and Windows, Linux windows resize freely.
     const [ outerW, outerH ] = win.getSize()
     const [ innerW, innerH ] = win.getContentSize()
     const extraWidth = outerW - innerW;
     const extraHeight = outerH - innerH;
 
-    const TARGET_RATIO = 16 / 9;
+    //the ratio the window was asked to open at, so 16:10, 21:9 or anything else works too
+    //(e.g. --width 1280 --height 800). it only holds the window's content area, the page
+    //itself still fills the window at any ratio
+    const TARGET_RATIO = width / height;
     const isWindows = process.platform === 'win32'
 
     if (isWindows) {
