@@ -103,13 +103,21 @@ const STYLE = `
 }
 `
 
-const PAD_KEYS = {
-    0: 'Enter',
-    12: 'ArrowUp',
-    13: 'ArrowDown',
-    14: 'ArrowLeft',
-    15: 'ArrowRight',
-    1: 'Escape'
+//leanback's key codes for controller buttons, the same codes the regular ui acts on. the page
+//maps its controllers to these itself (see the controller support module), so the prompt listens
+//for those events the way the rest of the ui does instead of polling the gamepads on its own
+const CONTROLLER_KEYS = {
+    32768: 'Enter',      //a
+    32769: 'Escape',     //b
+    32780: 'ArrowUp',    //dpad up
+    32781: 'ArrowDown',  //dpad down
+    32782: 'ArrowLeft',  //dpad left
+    32783: 'ArrowRight', //dpad right
+
+    32785: 'ArrowUp',    //left stick up
+    32786: 'ArrowDown',  //left stick down
+    32787: 'ArrowLeft',  //left stick left
+    32788: 'ArrowRight'  //left stick right
 }
 
 const BADGE_STYLE = `
@@ -277,8 +285,6 @@ function createDialog(options = {}) {
     let index = 0
     let keydownListener = null
     let keyupListener = null
-    let padTimer = null
-    let padHeld = new Set()
 
     function ensureMounted() {
         if (host) return
@@ -377,14 +383,8 @@ function createDialog(options = {}) {
         onCancel?.()
     }
 
-    function handleKey(event) {
+    function handleKey(key) {
         if (!current) return
-
-        event.preventDefault?.()
-        event.stopPropagation?.()
-        event.stopImmediatePropagation?.()
-
-        let key = event.key
 
         if (key === 'ArrowDown') move(1)
         else if (key === 'ArrowUp') move(-1)
@@ -394,66 +394,36 @@ function createDialog(options = {}) {
         else if (key === 'Escape' || key === 'Backspace') cancel()
     }
 
-    function pollGamepads() {
-        if (!current || typeof navigator.getGamepads !== 'function') return
+    //the prompt sits over a live page, so every key is swallowed while it is open, the same way the
+    //settings overlay does. the listeners are registered here, before the page's own, so the page
+    //never acts on a key the prompt is handling
+    function swallowKey(event) {
+        if (!current) return
 
-        let pads = navigator.getGamepads() || []
-
-        for (let pad of pads) {
-            if (!pad) continue
-
-            for (let button of pad.buttons || []) {
-                let key = PAD_KEYS[button.index]
-                if (!key) continue
-
-                let pressed = button.pressed || button.value > 0.5
-
-                if (pressed && !padHeld.has(key)) {
-                    padHeld.add(key)
-                    handleKey({ key })
-                } else if (!pressed) {
-                    padHeld.delete(key)
-                }
-            }
-        }
+        event.preventDefault?.()
+        event.stopPropagation?.()
+        event.stopImmediatePropagation?.()
     }
 
-    function attach() {
-        keydownListener = (event) => handleKey(event)
-        keyupListener = (event) => {
-            if (!current) return
+    function onKeyDown(event) {
+        if (!current) return
 
-            event.preventDefault()
-            event.stopPropagation()
-            event.stopImmediatePropagation()
-        }
+        swallowKey(event)
 
-        document.addEventListener('keydown', keydownListener, true)
-        document.addEventListener('keyup', keyupListener, true)
+        let key = event.key || CONTROLLER_KEYS[event.keyCode] //controller events only carry a key code
 
-        if (typeof navigator.getGamepads === 'function') {
-            padTimer = setInterval(pollGamepads, 100)
-        }
+        if (key) handleKey(key)
     }
 
-    function detach() {
-        if (keydownListener) {
-            document.removeEventListener('keydown', keydownListener, true)
-            keydownListener = null
-        }
-
-        if (keyupListener) {
-            document.removeEventListener('keyup', keyupListener, true)
-            keyupListener = null
-        }
-
-        if (padTimer) {
-            clearInterval(padTimer)
-            padTimer = null
-        }
-
-        padHeld.clear()
+    function onKeyUp(event) {
+        swallowKey(event)
     }
+
+    keydownListener = onKeyDown
+    keyupListener = onKeyUp
+
+    document.addEventListener('keydown', keydownListener, true)
+    document.addEventListener('keyup', keyupListener, true)
 
     const api = {
         close,
@@ -475,7 +445,6 @@ function createDialog(options = {}) {
         host.classList.toggle('tf-side', layout() === 'side')
         host.classList.remove('tf-hidden')
         render()
-        attach()
 
         return api
     }
@@ -484,12 +453,22 @@ function createDialog(options = {}) {
         if (!current) return
 
         current = null
-        detach()
         if (host) host.classList.add('tf-hidden')
     }
 
     function destroy() {
         close()
+
+        if (keydownListener) {
+            document.removeEventListener('keydown', keydownListener, true)
+            keydownListener = null
+        }
+
+        if (keyupListener) {
+            document.removeEventListener('keyup', keyupListener, true)
+            keyupListener = null
+        }
+
         if (host) host.remove()
         host = null
         shadow = null
@@ -504,5 +483,5 @@ function createDialog(options = {}) {
     }
 }
 
-Object.assign(exports, { createDialog, createTimerBadge, createRewindShade })
+Object.assign(exports, { createDialog, createTimerBadge, createRewindShade, CONTROLLER_KEYS })
 })(typeof module !== 'undefined' && module.exports ? module.exports : (globalThis.TimeFoolDialog = {}))
