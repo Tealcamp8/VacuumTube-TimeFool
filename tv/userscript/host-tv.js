@@ -175,19 +175,26 @@ function installXhrHook() {
 }
 
 function makeSessionStore() {
-    try {
-        var storage = window.sessionStorage
-        storage.setItem('__vt_probe', '1')
-        storage.removeItem('__vt_probe')
-        return storage
-    } catch (err) {}
+    var stores = []
 
-    //cobalt may not expose sessionStorage: window.name survives reloads in the same window and
-    //starts empty on a new launch
+    function probe(storage) {
+        try {
+            if (!storage) return false
+            storage.setItem('__vt_probe', '1')
+            var ok = storage.getItem('__vt_probe') === '1'
+            storage.removeItem('__vt_probe')
+            return ok
+        } catch (err) { return false }
+    }
+
+    try { if (probe(window.localStorage)) stores.push(window.localStorage) } catch (err) {}
+    try { if (probe(window.sessionStorage)) stores.push(window.sessionStorage) } catch (err) {}
+
+    //window.name survives reloads in the same window and starts empty on a new launch
     try {
         window.name = window.name || '{}'
         JSON.parse(window.name)
-        return {
+        stores.push({
             getItem: function (key) {
                 try {
                     var data = JSON.parse(window.name || '{}')
@@ -201,25 +208,31 @@ function makeSessionStore() {
                     window.name = JSON.stringify(data)
                 } catch (err) {}
             }
-        }
+        })
     } catch (err) {}
 
-    //last resort: localStorage, with old sessions ignored so a new day starts fresh
     return {
         getItem: function (key) {
-            try {
-                var raw = window.localStorage.getItem(key)
-                if (!raw) return null
-                var parsed = JSON.parse(raw)
-                if (parsed && parsed.startedAt && Date.now() - parsed.startedAt > 12 * 60 * 60 * 1000) {
-                    window.localStorage.removeItem(key)
-                    return null
-                }
+            for (var i = 0; i < stores.length; i++) {
+                var raw = null
+                try { raw = stores[i].getItem(key) } catch (err) {}
+                if (!raw) continue
+
+                try {
+                    var parsed = JSON.parse(raw)
+                    if (parsed && parsed.startedAt && Date.now() - parsed.startedAt > 12 * 60 * 60 * 1000) {
+                        continue //old session, ignore so a new day starts fresh
+                    }
+                } catch (err) {}
+
                 return raw
-            } catch (err) { return null }
+            }
+            return null
         },
         setItem: function (key, value) {
-            try { window.localStorage.setItem(key, String(value)) } catch (err) {}
+            for (var j = 0; j < stores.length; j++) {
+                try { stores[j].setItem(key, String(value)) } catch (err) {}
+            }
         }
     }
 }
@@ -322,11 +335,21 @@ function start() {
     installXhrHook()
 
     var sessionStore = makeSessionStore()
+    var lastSessionLog = ''
+
+    function logSession(text) {
+        if (text === lastSessionLog) return
+        lastSessionLog = text
+        report(text)
+    }
 
     function readSession() {
         try {
-            var parsed = JSON.parse(sessionStore.getItem(SESSION_KEY) || 'null')
-            return core.isValidSession(parsed) ? parsed : null
+            var raw = sessionStore.getItem(SESSION_KEY)
+            var parsed = JSON.parse(raw || 'null')
+            var valid = core.isValidSession(parsed)
+            logSession('host: session ' + (valid ? 'active' : 'none') + ' page=' + location.pathname + location.hash + ' body=' + (document.body ? document.body.className : ''))
+            return valid ? parsed : null
         } catch (err) {
             return null
         }
@@ -335,6 +358,7 @@ function start() {
     function writeSession(session) {
         try {
             sessionStore.setItem(SESSION_KEY, JSON.stringify(session))
+            report('host: session saved ' + JSON.stringify(session))
         } catch (err) {
             console.error('[vacuumtube-tv] failed to save the session', err)
         }
@@ -353,7 +377,10 @@ function start() {
             },
             toast: toast,
             leave: leave,
-            reload: function () { location.reload() },
+            reload: function () {
+                report('host: reload on ' + location.pathname + location.hash)
+                location.reload()
+            },
             isSettingsOpen: function () { return false },
             isTv: true
         })

@@ -115,6 +115,7 @@ function install(host) {
 
     function reloadSoon() {
         let reload = () => {
+            host.report?.('reloading for new session')
             if (host.reload) host.reload()
             else location.reload()
         }
@@ -124,6 +125,7 @@ function install(host) {
     }
 
     function startSession(choice) {
+        host.report?.('session started ' + JSON.stringify(choice))
         host.writeSession(core.createSession(choice, now()))
         reloadSoon()
     }
@@ -150,7 +152,22 @@ function install(host) {
     }
 
     function isAccountSelectorPage() {
-        return !!document.body && document.body.classList.contains('WEB_PAGE_TYPE_ACCOUNT_SELECTOR')
+        if (!document.body) return false
+
+        let classes = document.body.className || ''
+        if (/WEB_PAGE_TYPE_(ACCOUNT_SELECTOR|SIGN_?IN|LOGIN)/i.test(classes)) return true
+        if (document.querySelector('ytlr-account-selector, ytlr-sign-in, ytlr-signin, ytlr-login')) return true
+
+        return false
+    }
+
+    //the tv home screen has tiles or shelves. the sign-in and profile screens have neither,
+    //so waiting for this keeps the prompt off those screens
+    function hasTvContent() {
+        if (isAccountSelectorPage()) return false
+        if (document.querySelector('ytlr-tile-renderer, ytlr-thumbnail-details, ytlr-shelf-renderer, ytlr-video-tile')) return true
+
+        return !!document.querySelector('video')
     }
 
     function showCustomPrompt() {
@@ -180,6 +197,7 @@ function install(host) {
         if (!force && (promptShown || session())) return
 
         promptShown = true
+        host.report?.('prompt shown at ' + location.pathname + location.hash + ' body=' + (document.body ? document.body.className : ''))
 
         let presets = core.normalizePresets(config().presets)
 
@@ -219,13 +237,14 @@ function install(host) {
             return
         }
 
-        if (sawAccountSelector && !leftAccountSelectorAt) {
-            leftAccountSelectorAt = now()
-        }
+        if (!hasTvContent()) return //still on the sign-in or profile screen
 
-        let readyAt = leftAccountSelectorAt || (sawAccountSelector ? 0 : startedAt)
-        if (!readyAt || now() - readyAt > SELECTOR_WINDOW_MS) return
-        if (now() - readyAt < PROMPT_DELAY_MS) return //let the home screen finish appearing
+        if (sawAccountSelector) {
+            if (!leftAccountSelectorAt) leftAccountSelectorAt = now()
+            if (now() - leftAccountSelectorAt < PROMPT_DELAY_MS) return //let the home screen finish appearing
+        } else if (now() - startedAt < PROMPT_DELAY_MS) {
+            return
+        }
 
         showStartPrompt()
     }
@@ -234,6 +253,7 @@ function install(host) {
         if (leaving) return
 
         leaving = true
+        host.report?.('leaving app')
         host.leave()
     }
 
