@@ -237,7 +237,11 @@ function makeSessionStore() {
     }
 }
 
-function readConfig() {
+var configCache = null
+
+function loadConfig() {
+    if (configCache) return configCache
+
     var config = {}
     for (var key in DEFAULTS) {
         if (Object.prototype.hasOwnProperty.call(DEFAULTS, key)) config[key] = DEFAULTS[key]
@@ -252,7 +256,32 @@ function readConfig() {
         }
     } catch (err) {}
 
+    configCache = config
     return config
+}
+
+function readConfig() {
+    var current = loadConfig()
+    var copy = {}
+    for (var key in current) {
+        if (Object.prototype.hasOwnProperty.call(current, key)) copy[key] = current[key]
+    }
+    return copy
+}
+
+function writeConfig(patch) {
+    var current = loadConfig()
+
+    for (var key in patch) {
+        if (Object.prototype.hasOwnProperty.call(patch, key)) current[key] = patch[key]
+    }
+
+    try {
+        window.localStorage.setItem(CONFIG_KEY, JSON.stringify(current))
+        report('settings: config saved ' + JSON.stringify(current))
+    } catch (err) {
+        report('settings: config save failed ' + (err && err.message || err))
+    }
 }
 
 var toastTimer = null
@@ -334,6 +363,36 @@ function start() {
     report('userscript: starting timeFool')
     installXhrHook()
 
+    var settings = null
+    try {
+        if (globalThis.VacuumTubeTVSettings && typeof globalThis.VacuumTubeTVSettings.create === 'function') {
+            settings = globalThis.VacuumTubeTVSettings.create({
+                getConfig: readConfig,
+                setConfig: writeConfig,
+                report: report
+            })
+            settings.installCommandHook()
+
+            responseModifiers.push(function (url, text) {
+                if (!text || text.indexOf('settingCategoryCollectionRenderer') === -1) return undefined
+
+                try {
+                    var parsed = JSON.parse(text)
+                    var before = JSON.stringify(parsed)
+                    globalThis.VacuumTubeTVSettings.injectSettingsJson(parsed)
+                    var after = JSON.stringify(parsed)
+                    return after !== before ? after : undefined
+                } catch (err) {
+                    return undefined
+                }
+            })
+
+            report('settings: installed')
+        }
+    } catch (err) {
+        report('settings error: ' + (err && (err.stack || err.message) || err))
+    }
+
     var sessionStore = makeSessionStore()
     var lastSessionLog = ''
 
@@ -381,7 +440,7 @@ function start() {
                 report('host: reload on ' + location.pathname + location.hash)
                 location.reload()
             },
-            isSettingsOpen: function () { return false },
+            isSettingsOpen: function () { return settings ? settings.isOpen() : false },
             isTv: true
         })
         report('userscript: timeFool installed')

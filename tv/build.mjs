@@ -98,6 +98,7 @@ function buildUserscript() {
         'timeFool/packages/youtube-tv/filter.js',
         'timeFool/packages/youtube-tv/dialog.js',
         'timeFool/packages/youtube-tv/install.js',
+        'tv/userscript/settings-tv.js',
         'tv/userscript/host-tv.js'
     ]
 

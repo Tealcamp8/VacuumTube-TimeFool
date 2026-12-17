@@ -84,7 +84,7 @@ Install both with [Apps2Samsung](https://github.com/reisxd/Apps2Samsung):
 5. Repeat for `VacuumTube-TV-Starter.wgt`.
 6. Put **VacuumTube** (Starter) on the home row and open it. It starts its own proxy copy and then opens the player. After a full restart, always open the Starter app, because the TV does not reliably start background services at boot.
 
-The installed shell loads the timeFool userscript from the latest GitHub release at launch, so timeFool changes ship with regular releases without reinstalling the `.wgt`. Changes to the shell itself need a new `.wgt` install. If something fails, open `http://<TV-IP>:8101/__vtlog` on a computer or phone on the same network to see the proxy log.
+The installed shell loads the timeFool userscript from the latest GitHub release at launch, so timeFool changes ship with regular releases without reinstalling the `.wgt`. Changes to the shell itself need a new `.wgt` install. Open **Settings → VacuumTube → VacuumTube Settings** in YouTube TV to change the time-limit options. If something fails, open `http://<TV-IP>:8101/__vtlog` on a computer or phone on the same network to see the proxy log.
 
 ## Settings
 
