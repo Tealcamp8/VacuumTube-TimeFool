@@ -13,6 +13,7 @@ This fork is an unaffiliated, open-source experiment that applies that idea to Y
 - The timeFool packages: the pure rules (`core`), the page layer (`youtube-tv`) and the Electron shell (`host-electron`), including their specs and `node:test` suites.
 - The time-limit settings page, the settings plumbing it needs (a text-input row type), the six `time_limit_*` config keys, and the English strings.
 - The wiring in `src/preload/modules/time-limit.js` and the `@timefool/*` dependencies.
+- The Samsung TV shell in `tv/`: the Tizen app manifest, the Node web service that prepares Cobalt and runs the local proxy, the TV host adapter for timeFool, and the build script that produces `VacuumTube-TV.wgt` and `VacuumTube-TV.user.js`.
 
 ## What was human-directed
 
@@ -26,7 +27,7 @@ The rest of VacuumTube, apart from two intentional local changes: a `leanback-se
 
 ## Verification, honestly
 
-Unit tests pass (23 in VacuumTube, 48 in the timeFool packages) and the AppImage builds and loads the packages from its asar. The feature has **not** been exercised end to end on a TV or with an account in the environment where it was written, so prompts, filtering and playback behaviour are unproven on real hardware.
+Unit tests pass (23 in VacuumTube, 48 in the timeFool packages) and the AppImage builds and loads the packages from its asar. The feature has **not** been exercised end to end on a TV or with an account in the environment where it was written, so prompts, filtering and playback behaviour are unproven on real hardware. The Samsung TV build has been built and its proxy and userscript checked locally, but it has not been run on a Samsung TV in the environment where it was written.
 
 ## Licence and warranty
 

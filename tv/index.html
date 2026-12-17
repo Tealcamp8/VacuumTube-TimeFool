@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>VacuumTube</title>
+    <style>
+        html, body {
+            margin: 0;
+            height: 100%;
+            background: #0f0f0f;
+            color: #fff;
+            font-family: Roboto, Arial, sans-serif;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        h1 {
+            margin: 0;
+            font-size: 80px;
+            font-weight: 700;
+        }
+
+        p {
+            margin: 24px 0 0;
+            font-size: 24px;
+            color: #aaa;
+        }
+    </style>
+    <script>
+        "use strict";
+
+        var keys = [
+            "ColorF0Red", "ColorF1Green", "ColorF2Yellow", "ColorF3Blue",
+            "MediaPlayPause", "MediaPlay", "MediaPause", "MediaStop",
+            "MediaFastForward", "MediaRewind", "MediaTrackNext", "MediaTrackPrevious"
+        ];
+
+        try {
+            for (var i = 0; i < keys.length; i++) tizen.tvinputdevice.registerKey(keys[i]);
+        } catch (err) {}
+
+        var pkgId = tizen.application.getCurrentApplication().appInfo.packageId;
+        var serviceId = pkgId + ".VacuumTubeService";
+
+        tizen.application.launchAppControl(
+            new tizen.ApplicationControl("http://tizen.org/appcontrol/operation/service"),
+            serviceId,
+            function () {},
+            function (err) {
+                console.error("VacuumTube: failed to start the service", err);
+            }
+        );
+    </script>
+</head>
+<body>
+    <h1>VacuumTube</h1>
+    <p>Starting YouTube TV...</p>
+</body>
+</html>

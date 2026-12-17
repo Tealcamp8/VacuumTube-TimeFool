@@ -53,7 +53,8 @@ function install(host) {
     let blocked = new Set()
     let dialogHandle = dialog.createDialog({
         container: host.dialogContainer,
-        layout: () => core.normalizeLayout(config().layout)
+        layout: () => core.normalizeLayout(config().layout),
+        tv: host.isTv === true
     })
     let rewindShade = dialog.createRewindShade ? dialog.createRewindShade() : null
 
@@ -312,9 +313,17 @@ function install(host) {
 
     function apply(action, state) {
         if (action.type === 'resume') {
-            videoElement?.play?.().catch((err) => {
+            try {
+                let playing = videoElement?.play?.()
+
+                if (playing && typeof playing.catch === 'function') {
+                    playing.catch((err) => {
+                        console.error('[timeFool] Failed to resume the video', err)
+                    })
+                }
+            } catch (err) {
                 console.error('[timeFool] Failed to resume the video', err)
-            })
+            }
 
             //pausing was only stopped because this video would outlast the timer, so say so
             if (action.pauseBlocked) {
@@ -608,6 +617,7 @@ function install(host) {
         if (!bar) return
 
         scrubMetrics(bar) //measure the bar once, instead of on every movement of the cursor
+        if (typeof MutationObserver === 'undefined') return
 
         previewObserver = new MutationObserver((records) => {
             if (previewMoved(records)) clampScrubPreview()
@@ -812,7 +822,7 @@ function install(host) {
         let limit = remaining()
         if (limit === null || limit <= 0) return
 
-        if (!badge) badge = dialog.createTimerBadge({ container: host.dialogContainer })
+        if (!badge) badge = dialog.createTimerBadge({ container: host.dialogContainer, tv: host.isTv === true })
 
         badge.show(core.timeLeftText(limit, strings()))
         badgeVisible = true

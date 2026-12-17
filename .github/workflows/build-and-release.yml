@@ -55,6 +55,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}        
 
+      - name: Build Samsung TV app
+        if: matrix.platform == 'linux'
+        run: npm run tv:build
+
       - name: Upload Windows artifacts to release
         if: matrix.platform == 'windows'
         run: |
@@ -83,7 +87,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           # x64-only builds have no arm64 metadata, so only upload what was produced
-          for f in dist/*.deb dist/*.AppImage dist/*.tar.gz dist/latest-linux*.yml; do
+          for f in dist/*.deb dist/*.AppImage dist/*.tar.gz dist/latest-linux*.yml dist/VacuumTube-TV.wgt dist/VacuumTube-TV.user.js; do
             if [ -f "$f" ]; then
               gh release upload ${{ env.RELEASE_TAG }} "$f" --clobber
             fi

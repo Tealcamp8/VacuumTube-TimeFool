@@ -6,7 +6,10 @@
 const STYLE = `
 :host {
     position: fixed;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     z-index: 2147483647;
     display: block;
     font-family: 'YouTube Sans', Roboto, Arial, sans-serif;
@@ -30,7 +33,10 @@ const STYLE = `
 
 .tf-backdrop {
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -38,7 +44,8 @@ const STYLE = `
 }
 
 .tf-panel {
-    width: min(560px, 88vw);
+    width: 560px;
+    max-width: 88vw;
     max-height: 86vh;
     overflow: auto;
     padding: 26px 30px 30px;
@@ -55,7 +62,8 @@ const STYLE = `
 }
 
 :host(.tf-side) .tf-panel {
-    width: min(420px, 92vw);
+    width: 420px;
+    max-width: 92vw;
     height: 100%;
     max-height: none;
     padding: 40px 26px 32px;
@@ -78,11 +86,11 @@ const STYLE = `
 .tf-options {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    margin-top: 22px;
+    margin-top: 12px;
 }
 
 .tf-option {
+    margin-top: 10px;
     padding: 14px 16px;
     border-radius: 10px;
     background: #2b2b2b;
@@ -101,6 +109,40 @@ const STYLE = `
     color: #212121;
     box-shadow: 0 0 0 2px #fff;
 }
+
+/*larger sizes for the 10-foot tv layout*/
+:host(.tf-tv) .tf-panel {
+    width: 760px;
+    max-width: 84vw;
+    padding: 40px 44px 44px;
+    border-radius: 24px;
+}
+
+:host(.tf-tv) .tf-title {
+    font-size: 40px;
+}
+
+:host(.tf-tv) .tf-message {
+    margin-top: 12px;
+    font-size: 26px;
+}
+
+:host(.tf-tv) .tf-options {
+    margin-top: 18px;
+}
+
+:host(.tf-tv) .tf-option {
+    margin-top: 14px;
+    padding: 20px 24px;
+    border-radius: 14px;
+    font-size: 28px;
+}
+
+:host(.tf-tv.tf-side) .tf-panel {
+    width: 560px;
+    max-width: 92vw;
+    padding: 48px 36px 40px;
+}
 `
 
 //leanback's key codes for controller buttons, the same codes the regular ui acts on. the page
@@ -118,6 +160,20 @@ const CONTROLLER_KEYS = {
     32786: 'ArrowDown',  //left stick down
     32787: 'ArrowLeft',  //left stick left
     32788: 'ArrowRight'  //left stick right
+}
+
+//tv remote key codes. cobalt gives the remote's buttons as key codes only
+const TV_KEYS = {
+    8: 'Backspace',
+    13: 'Enter',
+    27: 'Escape',
+    32: ' ',
+    37: 'ArrowLeft',
+    38: 'ArrowUp',
+    39: 'ArrowRight',
+    40: 'ArrowDown',
+    461: 'Escape',
+    10009: 'Escape'
 }
 
 const BADGE_STYLE = `
@@ -150,6 +206,16 @@ const BADGE_STYLE = `
 .tf-badge.tf-hidden {
     opacity: 0;
 }
+
+:host(.tf-tv) {
+    right: 44px;
+    bottom: 44px;
+    font-size: 28px;
+}
+
+:host(.tf-tv) .tf-badge {
+    padding: 14px 26px;
+}
 `
 
 //the locked part of the progress bar is painted with css, the same way sponsorblock tints its
@@ -160,7 +226,10 @@ ytlr-progress-bar [idomkey="slider"]::before,
 ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]::before {
     content: '';
     position: absolute;
-    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
     pointer-events: none;
     z-index: 3;
     background: none;
@@ -175,7 +244,7 @@ function createRewindShade() {
     //videos with chapters paint the bar as a row of chapter segments, so the shade cannot be one
     //gradient across the whole bar: each chapter gets the part of itself that is left of the shade
     function chapterShade(percent) {
-        let chapters = [...document.querySelectorAll('ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]')]
+        let chapters = Array.prototype.slice.call(document.querySelectorAll('ytlr-multi-markers-player-bar-renderer [idomkey^="chapter-"]'))
         if (!chapters.length) return ''
 
         let spans = chapters.map((chapter) => {
@@ -229,7 +298,7 @@ ytlr-progress-bar [idomkey="slider"]::before {
             if (style) style.textContent = REWIND_BASE
         },
         destroy() {
-            if (style) style.remove()
+            if (style) removeNode(style)
             style = null
         }
     }
@@ -239,15 +308,23 @@ ytlr-progress-bar [idomkey="slider"]::before {
 function createTimerBadge(options = {}) {
     let host = document.createElement('div')
     host.className = 'tf-timer-badge'
+    if (options.tv) host.classList.add('tf-tv')
 
-    let shadow = host.attachShadow({ mode: 'open' })
+    let root = createRoot(host)
+    let shadow = root.root
     let style = document.createElement('style')
-    style.textContent = BADGE_STYLE
+    style.textContent = root.shadow ? BADGE_STYLE : scopeCss(BADGE_STYLE, '.tf-timer-badge')
 
     let pill = document.createElement('div')
     pill.className = 'tf-badge tf-hidden'
 
-    shadow.append(style, pill)
+    if (root.shadow) {
+        shadow.appendChild(style)
+        shadow.appendChild(pill)
+    } else {
+        host.appendChild(style)
+        shadow.appendChild(pill)
+    }
 
     let container = options.container ? options.container() : null
     ;(container || document.body).appendChild(host)
@@ -261,7 +338,7 @@ function createTimerBadge(options = {}) {
             pill.classList.add('tf-hidden')
         },
         destroy() {
-            host.remove()
+            removeNode(host)
         }
     }
 }
@@ -272,6 +349,42 @@ function createElement(tag, className, text) {
     if (text !== undefined) element.textContent = text
 
     return element
+}
+
+function removeNode(node) {
+    if (node && node.parentNode) node.parentNode.removeChild(node)
+}
+
+//cobalt may not have shadow dom, so the dialog can fall back to a scoped style in the page
+function scopeCss(css, scope) {
+    return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/([^{}]+)\{/g, (match, selector) => {
+        let parts = selector.split(',').map((part) => {
+            part = part.trim()
+            if (!part) return part
+
+            part = part.replace(/:host\(([^)]*)\)/g, `${scope}$1`).replace(/:host/g, scope)
+
+            if (part === '*') return `${scope} *`
+            if (part.indexOf(scope) !== 0) return `${scope} ${part}`
+
+            return part
+        })
+
+        return `\n${parts.join(',\n')} {`
+    })
+}
+
+function createRoot(host) {
+    if (typeof host.attachShadow === 'function') {
+        try {
+            return { root: host.attachShadow({ mode: 'open' }), shadow: true }
+        } catch (err) {}
+    }
+
+    let root = createElement('div', 'tf-root')
+    host.appendChild(root)
+
+    return { root, shadow: false }
 }
 
 function createDialog(options = {}) {
@@ -291,17 +404,22 @@ function createDialog(options = {}) {
 
         host = createElement('div')
         host.id = 'timefool-dialog'
-        shadow = host.attachShadow({ mode: 'open' })
+        if (options.tv) host.classList.add('tf-tv')
+
+        let root = createRoot(host)
+        shadow = root.root
 
         let style = document.createElement('style')
-        style.textContent = STYLE
+        style.textContent = root.shadow ? STYLE : scopeCss(STYLE, '#timefool-dialog')
 
         titleElement = createElement('div', 'tf-title')
         messageElement = createElement('div', 'tf-message')
         listElement = createElement('div', 'tf-options')
 
         let panel = createElement('div', 'tf-panel')
-        panel.append(titleElement, messageElement, listElement)
+        panel.appendChild(titleElement)
+        panel.appendChild(messageElement)
+        panel.appendChild(listElement)
 
         let backdrop = createElement('div', 'tf-backdrop')
         backdrop.appendChild(panel)
@@ -309,7 +427,13 @@ function createDialog(options = {}) {
             if (event.target === backdrop) cancel()
         })
 
-        shadow.append(style, backdrop)
+        if (root.shadow) {
+            shadow.appendChild(style)
+            shadow.appendChild(backdrop)
+        } else {
+            host.appendChild(style)
+            shadow.appendChild(backdrop)
+        }
 
         let container = (options.container && options.container()) || document.body || document.documentElement
         container.appendChild(host)
@@ -340,7 +464,9 @@ function createDialog(options = {}) {
         rendered = value.options || []
         index = Math.max(0, Math.min(rendered.length - 1, index))
 
-        listElement.replaceChildren(...rendered.map((option, position) => {
+        while (listElement.firstChild) listElement.removeChild(listElement.firstChild)
+
+        rendered.forEach((option, position) => {
             let node = createElement('div', `tf-option${position === index ? ' tf-focused' : ''}`, option.label)
 
             node.addEventListener('click', (event) => {
@@ -350,8 +476,8 @@ function createDialog(options = {}) {
                 select()
             })
 
-            return node
-        }))
+            listElement.appendChild(node)
+        })
     }
 
     function move(step) {
@@ -410,7 +536,7 @@ function createDialog(options = {}) {
 
         swallowKey(event)
 
-        let key = event.key || CONTROLLER_KEYS[event.keyCode] //controller events only carry a key code
+        let key = CONTROLLER_KEYS[event.keyCode] || TV_KEYS[event.keyCode] || event.key
 
         if (key) handleKey(key)
     }
@@ -442,7 +568,8 @@ function createDialog(options = {}) {
         current = { model: nextModel, handlers }
         index = 0
 
-        host.classList.toggle('tf-side', layout() === 'side')
+        if (layout() === 'side') host.classList.add('tf-side')
+        else host.classList.remove('tf-side')
         host.classList.remove('tf-hidden')
         render()
 
@@ -469,7 +596,7 @@ function createDialog(options = {}) {
             keyupListener = null
         }
 
-        if (host) host.remove()
+        if (host) removeNode(host)
         host = null
         shadow = null
     }
@@ -483,5 +610,5 @@ function createDialog(options = {}) {
     }
 }
 
-Object.assign(exports, { createDialog, createTimerBadge, createRewindShade, CONTROLLER_KEYS })
+Object.assign(exports, { createDialog, createTimerBadge, createRewindShade, CONTROLLER_KEYS, TV_KEYS })
 })(typeof module !== 'undefined' && module.exports ? module.exports : (globalThis.TimeFoolDialog = {}))

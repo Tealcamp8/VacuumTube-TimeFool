@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 
-const { CONTROLLER_KEYS } = require('../packages/youtube-tv/dialog.js')
+const { CONTROLLER_KEYS, TV_KEYS } = require('../packages/youtube-tv/dialog.js')
 
 //the regular ui maps controller buttons to these key codes itself (see the controller support
 //module in VacuumTube), so the prompt has to follow the same codes to work like the rest of the ui
@@ -20,4 +20,16 @@ const expected = {
 
 test('dialog: the prompt follows the same controller key codes as the regular ui', () => {
     assert.deepEqual(CONTROLLER_KEYS, expected)
+})
+
+//cobalt only gives the tv remote's buttons as key codes, so the prompt maps those too
+test('dialog: the prompt understands tv remote key codes', () => {
+    assert.equal(TV_KEYS[37], 'ArrowLeft')
+    assert.equal(TV_KEYS[38], 'ArrowUp')
+    assert.equal(TV_KEYS[39], 'ArrowRight')
+    assert.equal(TV_KEYS[40], 'ArrowDown')
+    assert.equal(TV_KEYS[13], 'Enter')
+    assert.equal(TV_KEYS[27], 'Escape')
+    assert.equal(TV_KEYS[461], 'Escape')
+    assert.equal(TV_KEYS[10009], 'Escape')
 })

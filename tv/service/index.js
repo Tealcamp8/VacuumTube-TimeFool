@@ -1,0 +1,596 @@
+// VacuumTube TV service for Samsung Tizen TVs.
+// It prepares a private copy of the stock Cobalt content folder with our proxy CA installed,
+// then runs a local proxy that injects the VacuumTube userscript into YouTube TV.
+// Written in ES5 style so it also runs on older Tizen Node runtimes.
+'use strict';
+
+var fs = require('fs');
+var net = require('net');
+var tls = require('tls');
+var http = require('http');
+var url = require('url');
+
+var CA_CERT = __CA_CERT__;
+var LEAF_CERT = __LEAF_CERT__;
+var LEAF_KEY = __LEAF_KEY__;
+var CA_HASH_SHA1 = __CA_HASH_SHA1__;
+var CA_HASH_MD5 = __CA_HASH_MD5__;
+var BUNDLED_USERSCRIPT = __BUNDLED_USERSCRIPT__;
+var VERSION = __VERSION__;
+
+var SHARE_DIR = process.env.VT_TV_SHARE_DIR || '/home/owner/share';
+var CONTENT_DST = SHARE_DIR + '/vacuumtube-tv-content';
+var USERSCRIPT_CACHE = SHARE_DIR + '/vacuumtube-tv-user.js';
+var LOG_FILE = SHARE_DIR + '/vacuumtube-tv.log';
+var COBALT_SOURCES = [];
+if (process.env.VT_TV_COBALT_SRC) COBALT_SOURCES.push(process.env.VT_TV_COBALT_SRC);
+COBALT_SOURCES.push('/usr/apps/com.samsung.tv.cobalt/content/app/cobalt/content');
+COBALT_SOURCES.push('/usr/apps/com.samsung.tv.cobalt/content/data');
+var PROXY_PORT = parseInt(process.env.VT_TV_PROXY_PORT || '8101', 10);
+var USERSCRIPT_URL = process.env.VT_TV_USERSCRIPT_URL || 'https://github.com/Tealcamp8/VacuumTube-TimeFool/releases/latest/download/VacuumTube-TV.user.js';
+var USERSCRIPT_PATH = '/vacuumtube-tv.user.js';
+var REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+
+function toBuffer(value, encoding) {
+    if (typeof Buffer.from === 'function') return Buffer.from(value, encoding || 'utf8');
+    return new Buffer(value, encoding || 'utf8');
+}
+
+function endsWith(value, suffix) {
+    return value.length >= suffix.length && value.slice(value.length - suffix.length) === suffix;
+}
+
+function log(message) {
+    try {
+        fs.appendFileSync(LOG_FILE, new Date().toISOString() + ' ' + message + '\n');
+    } catch (err) {}
+}
+
+function mkdirp(dir) {
+    if (fs.existsSync(dir)) return;
+    var parent = dir.replace(/\/+$/, '').split('/').slice(0, -1).join('/');
+    if (parent && parent !== dir) mkdirp(parent);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir);
+}
+
+function copyRecursiveSync(src, dest) {
+    var stats = fs.statSync(src);
+    if (stats.isDirectory()) {
+        if (!fs.existsSync(dest)) fs.mkdirSync(dest);
+        var children = fs.readdirSync(src);
+        for (var i = 0; i < children.length; i++) {
+            copyRecursiveSync(src + '/' + children[i], dest + '/' + children[i]);
+        }
+    } else {
+        fs.writeFileSync(dest, fs.readFileSync(src));
+    }
+}
+
+function copyCobaltContent() {
+    if (fs.existsSync(CONTENT_DST)) return true;
+
+    var source = null;
+    for (var i = 0; i < COBALT_SOURCES.length; i++) {
+        if (fs.existsSync(COBALT_SOURCES[i])) {
+            source = COBALT_SOURCES[i];
+            break;
+        }
+    }
+    if (!source) return false;
+
+    try {
+        copyRecursiveSync(source, CONTENT_DST);
+        return true;
+    } catch (err) {
+        log('copy cobalt content failed: ' + err);
+        return false;
+    }
+}
+
+function installCaCert() {
+    try {
+        var certsDir = CONTENT_DST + '/ssl/certs';
+        mkdirp(certsDir);
+        fs.writeFileSync(certsDir + '/' + CA_HASH_SHA1 + '.0', CA_CERT);
+        fs.writeFileSync(certsDir + '/' + CA_HASH_MD5 + '.0', CA_CERT);
+        return true;
+    } catch (err) {
+        log('install ca cert failed: ' + err);
+        return false;
+    }
+}
+
+function setupCobalt() {
+    if (!copyCobaltContent()) return false;
+    return installCaCert();
+}
+
+function indexOfCrlf(buf, start) {
+    for (var i = start; i < buf.length - 1; i++) {
+        if (buf[i] === 13 && buf[i + 1] === 10) return i;
+    }
+    return -1;
+}
+
+function indexOfHeaderEnd(buf) {
+    for (var i = 0; i < buf.length - 3; i++) {
+        if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) return i;
+    }
+    return -1;
+}
+
+function decodeChunked(body) {
+    var chunks = [];
+    var offset = 0;
+    while (offset < body.length) {
+        var lineEnd = indexOfCrlf(body, offset);
+        if (lineEnd === -1) break;
+
+        var sizeLine = body.slice(offset, lineEnd).toString('latin1');
+        var semi = sizeLine.indexOf(';');
+        if (semi !== -1) sizeLine = sizeLine.slice(0, semi);
+
+        var size = parseInt(sizeLine.trim(), 16);
+        if (!isFinite(size) || size <= 0) break;
+
+        var start = lineEnd + 2;
+        var end = start + size;
+        if (end > body.length) break;
+
+        chunks.push(body.slice(start, end));
+        offset = end + 2;
+    }
+    return Buffer.concat(chunks);
+}
+
+function parseResponse(raw) {
+    var headerEnd = indexOfHeaderEnd(raw);
+    if (headerEnd === -1) throw new Error('malformed upstream response');
+
+    var head = raw.slice(0, headerEnd).toString('latin1');
+    var lines = head.split('\r\n');
+    var statusLine = lines.shift() || '';
+    var match = /^HTTP\/\d\.\d\s+(\d+)/.exec(statusLine);
+    if (!match) throw new Error('malformed status line: ' + statusLine);
+
+    var statusCode = parseInt(match[1], 10);
+    var headers = {};
+
+    for (var i = 0; i < lines.length; i++) {
+        var line = lines[i];
+        var colon = line.indexOf(':');
+        if (colon === -1) continue;
+
+        var name = line.slice(0, colon).trim().toLowerCase();
+        var value = line.slice(colon + 1).trim();
+
+        if (name === 'set-cookie') {
+            if (!headers[name]) headers[name] = [];
+            headers[name].push(value);
+        } else if (headers[name] !== undefined) {
+            headers[name] = headers[name] + ', ' + value;
+        } else {
+            headers[name] = value;
+        }
+    }
+
+    var body = raw.slice(headerEnd + 4);
+    var transferEncoding = String(headers['transfer-encoding'] || '').toLowerCase();
+
+    if (transferEncoding.indexOf('chunked') !== -1) {
+        body = decodeChunked(body);
+    } else if (headers['content-length'] !== undefined) {
+        var length = parseInt(headers['content-length'], 10);
+        if (isFinite(length) && length >= 0 && length < body.length) body = body.slice(0, length);
+    }
+
+    return { statusCode: statusCode, headers: headers, body: body };
+}
+
+function copyRequestHeaders(source) {
+    var out = {};
+    var skip = {
+        host: true,
+        connection: true,
+        'accept-encoding': true,
+        'content-length': true,
+        'transfer-encoding': true,
+        'proxy-connection': true,
+        'keep-alive': true
+    };
+
+    for (var key in source) {
+        if (!Object.prototype.hasOwnProperty.call(source, key)) continue;
+        var lower = key.toLowerCase();
+        if (skip[lower]) continue;
+        out[lower] = source[key];
+    }
+
+    return out;
+}
+
+// Minimal HTTPS client over tls.connect. Tizen's older Node runtimes have a broken https module,
+// and this keeps the proxy working on every Tizen 6+ firmware.
+function httpsRequest(options, callback) {
+    var hostname = options.hostname;
+    var port = options.port || 443;
+    var timeout = options.timeout || 20000;
+    var finished = false;
+    var chunks = [];
+    var total = 0;
+    var tcp = null;
+    var tlsSocket = null;
+    var timer = null;
+
+    function finish(err, res) {
+        if (finished) return;
+        finished = true;
+        if (timer) clearTimeout(timer);
+        try { if (tlsSocket) tlsSocket.destroy(); } catch (e) {}
+        try { if (tcp) tcp.destroy(); } catch (e) {}
+        callback(err, res);
+    }
+
+    timer = setTimeout(function () {
+        finish(new Error('upstream timeout'));
+    }, timeout);
+
+    tcp = net.connect(port, hostname);
+    tcp.on('error', function (err) { finish(err); });
+
+    tcp.on('connect', function () {
+        tlsSocket = tls.connect({
+            socket: tcp,
+            servername: hostname,
+            rejectUnauthorized: true
+        }, function () {
+            var headers = copyRequestHeaders(options.headers || {});
+            headers['host'] = options.hostHeader || hostname;
+            headers['connection'] = 'close';
+            headers['accept-encoding'] = 'identity';
+            if (options.body && options.body.length) {
+                headers['content-length'] = String(options.body.length);
+            }
+
+            var lines = [];
+            lines.push(String(options.method || 'GET').toUpperCase() + ' ' + (options.path || '/') + ' HTTP/1.1');
+            for (var name in headers) {
+                if (!Object.prototype.hasOwnProperty.call(headers, name)) continue;
+                var value = headers[name];
+                if (value === undefined || value === null) continue;
+                if (Array.isArray(value)) {
+                    for (var i = 0; i < value.length; i++) lines.push(name + ': ' + value[i]);
+                } else {
+                    lines.push(name + ': ' + value);
+                }
+            }
+
+            tlsSocket.write(toBuffer(lines.join('\r\n') + '\r\n\r\n', 'latin1'));
+            if (options.body && options.body.length) tlsSocket.write(options.body);
+        });
+
+        tlsSocket.on('error', function (err) { finish(err); });
+        tlsSocket.on('data', function (chunk) {
+            chunks.push(chunk);
+            total += chunk.length;
+            if (total > 32 * 1024 * 1024) finish(new Error('upstream response too large'));
+        });
+        tlsSocket.on('end', function () {
+            try {
+                finish(null, parseResponse(Buffer.concat(chunks)));
+            } catch (err) {
+                finish(err);
+            }
+        });
+        tlsSocket.on('close', function () {
+            if (finished) return;
+            try {
+                var raw = Buffer.concat(chunks);
+                if (raw.length) {
+                    finish(null, parseResponse(raw));
+                    return;
+                }
+            } catch (err) {}
+            finish(new Error('upstream closed without a response'));
+        });
+    });
+}
+
+function httpsFetch(fetchUrl, callback, redirects) {
+    redirects = redirects || 0;
+
+    var parsed;
+    try {
+        parsed = url.parse(fetchUrl);
+    } catch (err) {
+        callback(err);
+        return;
+    }
+
+    if (!parsed.hostname) {
+        callback(new Error('bad url: ' + fetchUrl));
+        return;
+    }
+
+    httpsRequest({
+        hostname: parsed.hostname,
+        port: parsed.port || 443,
+        method: 'GET',
+        path: (parsed.pathname || '/') + (parsed.search || ''),
+        headers: {
+            'user-agent': 'VacuumTube-TV/' + VERSION,
+            'accept': '*/*'
+        },
+        hostHeader: parsed.host
+    }, function (err, res) {
+        if (err) {
+            callback(err);
+            return;
+        }
+
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 5) {
+            httpsFetch(url.resolve(fetchUrl, res.headers.location), callback, redirects + 1);
+            return;
+        }
+
+        callback(null, res);
+    });
+}
+
+var userscriptText = BUNDLED_USERSCRIPT;
+var userscriptSource = 'bundled';
+var lastUserscriptAttempt = 0;
+
+function loadCachedUserscript() {
+    try {
+        if (!fs.existsSync(USERSCRIPT_CACHE)) return;
+        var cached = fs.readFileSync(USERSCRIPT_CACHE, 'utf8');
+        if (cached && cached.indexOf('TimeFoolYT') !== -1) {
+            userscriptText = cached;
+            userscriptSource = 'cache';
+        }
+    } catch (err) {}
+}
+
+function refreshUserscript() {
+    var now = Date.now();
+    if (now - lastUserscriptAttempt < REFRESH_INTERVAL_MS) return;
+    lastUserscriptAttempt = now;
+
+    httpsFetch(USERSCRIPT_URL, function (err, res) {
+        if (err) {
+            log('userscript fetch failed: ' + err);
+            return;
+        }
+        if (res.statusCode !== 200) {
+            log('userscript fetch status ' + res.statusCode);
+            return;
+        }
+
+        var text = res.body.toString('utf8');
+        if (!text || text.indexOf('TimeFoolYT') === -1) {
+            log('userscript fetch returned unexpected content');
+            return;
+        }
+
+        userscriptText = text;
+        userscriptSource = 'github';
+        try { fs.writeFileSync(USERSCRIPT_CACHE, text); } catch (err) {}
+        log('userscript updated from release (' + text.length + ' bytes)');
+    });
+}
+
+function buildCsp() {
+    return [
+        "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'",
+        "script-src * data: blob: 'unsafe-inline' 'unsafe-eval'",
+        "style-src * data: blob: 'unsafe-inline'",
+        "img-src * data: blob:",
+        "media-src * data: blob:",
+        "connect-src * data: blob:",
+        "font-src * data:"
+    ].join('; ');
+}
+
+function injectUserscript(html) {
+    var tag = '<script src="' + USERSCRIPT_PATH + '?ver=' + Date.now() + '"></script>';
+
+    if (/<head\b[^>]*>/i.test(html)) {
+        return html.replace(/<head\b[^>]*>/i, function (match) {
+            return match + tag;
+        });
+    }
+
+    return tag + html;
+}
+
+function handleMitmRequest(request, response) {
+    var hostHeader = request.headers.host || 'www.youtube.com';
+    var hostname = hostHeader.split(':')[0];
+    var requestPath = request.url || '/';
+
+    if (requestPath.split('?')[0] === USERSCRIPT_PATH) {
+        var script = toBuffer(userscriptText, 'utf8');
+        response.writeHead(200, {
+            'Content-Type': 'application/javascript; charset=utf-8',
+            'Content-Length': script.length,
+            'Cache-Control': 'no-store',
+            'Connection': 'close'
+        });
+        response.end(script);
+        return;
+    }
+
+    var bodyChunks = [];
+    request.on('data', function (chunk) { bodyChunks.push(chunk); });
+    request.on('error', function () {
+        try { response.destroy(); } catch (err) {}
+    });
+
+    request.on('end', function () {
+        var requestBody = Buffer.concat(bodyChunks);
+        var isTvPage = requestPath === '/tv' || requestPath.indexOf('/tv?') === 0;
+
+        httpsRequest({
+            hostname: hostname,
+            port: 443,
+            method: request.method,
+            path: requestPath,
+            headers: request.headers,
+            hostHeader: hostHeader,
+            body: requestBody
+        }, function (err, res) {
+            if (err) {
+                log('proxy error for ' + hostname + requestPath + ': ' + err);
+                try {
+                    response.writeHead(502, { 'Content-Type': 'text/plain', 'Connection': 'close' });
+                    response.end('Bad Gateway');
+                } catch (e) {}
+                return;
+            }
+
+            var responseHeaders = {};
+            for (var key in res.headers) {
+                if (Object.prototype.hasOwnProperty.call(res.headers, key)) responseHeaders[key] = res.headers[key];
+            }
+
+            delete responseHeaders['connection'];
+            delete responseHeaders['keep-alive'];
+            delete responseHeaders['transfer-encoding'];
+            delete responseHeaders['proxy-connection'];
+
+            var contentType = String(res.headers['content-type'] || '').toLowerCase();
+            var body = res.body;
+
+            if (isTvPage && res.statusCode === 200 && contentType.indexOf('text/html') !== -1) {
+                delete responseHeaders['content-security-policy'];
+                delete responseHeaders['content-security-policy-report-only'];
+                delete responseHeaders['content-length'];
+                delete responseHeaders['content-encoding'];
+
+                responseHeaders['content-security-policy'] = buildCsp();
+                responseHeaders['content-encoding'] = 'identity';
+                responseHeaders['connection'] = 'close';
+
+                var html = body.toString('utf8');
+                html = html.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?Content-Security-Policy(?:-Report-Only)?["']?[^>]*>/gi, '');
+                html = injectUserscript(html);
+                body = toBuffer(html, 'utf8');
+                responseHeaders['content-length'] = String(body.length);
+
+                refreshUserscript();
+            } else {
+                responseHeaders['content-length'] = String(body.length);
+                responseHeaders['connection'] = 'close';
+            }
+
+            try {
+                response.writeHead(res.statusCode, responseHeaders);
+                response.end(body);
+            } catch (e) {
+                try { response.destroy(); } catch (e2) {}
+            }
+        });
+    });
+}
+
+var httpServer = http.createServer(handleMitmRequest);
+
+var tlsServer = tls.createServer({ key: LEAF_KEY, cert: LEAF_CERT }, function (tlsSocket) {
+    httpServer.emit('connection', tlsSocket);
+});
+
+tlsServer.on('tlsClientError', function (err, socket) {
+    try { socket.destroy(); } catch (e) {}
+});
+
+function tunnel(hostname, port, clientSocket, initialData) {
+    var targetSocket = net.connect(port, hostname, function () {
+        clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+        if (initialData && initialData.length) targetSocket.write(initialData);
+        clientSocket.pipe(targetSocket);
+        targetSocket.pipe(clientSocket);
+    });
+
+    targetSocket.on('error', function () {
+        try { clientSocket.destroy(); } catch (e) {}
+    });
+    clientSocket.on('error', function () {
+        try { targetSocket.destroy(); } catch (e) {}
+    });
+}
+
+function mitm(hostname, port, clientSocket, initialData) {
+    clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    clientSocket.on('error', function () {
+        try { clientSocket.destroy(); } catch (e) {}
+    });
+
+    if (initialData && initialData.length) clientSocket.unshift(initialData);
+    tlsServer.emit('connection', clientSocket);
+}
+
+var proxyServer = http.createServer(function (request, response) {
+    var target = url.parse(request.url || '');
+    if (!target.hostname) {
+        response.writeHead(400, { 'Content-Type': 'text/plain' });
+        response.end('Bad Request');
+        return;
+    }
+
+    var targetRequest = http.request({
+        hostname: target.hostname,
+        port: target.port || 80,
+        method: request.method,
+        path: (target.pathname || '/') + (target.search || ''),
+        headers: request.headers
+    }, function (targetResponse) {
+        response.writeHead(targetResponse.statusCode, targetResponse.headers);
+        targetResponse.pipe(response);
+    });
+
+    targetRequest.on('error', function () {
+        try { response.destroy(); } catch (e) {}
+    });
+    request.pipe(targetRequest);
+});
+
+proxyServer.on('connect', function (request, clientSocket, initialData) {
+    var parts = String(request.url || '').split(':');
+    var hostname = parts[0];
+    var port = parseInt(parts[1] || '443', 10);
+
+    if (hostname === 'youtube.com' || endsWith(hostname, '.youtube.com')) {
+        mitm(hostname, port, clientSocket, initialData);
+    } else {
+        tunnel(hostname, port, clientSocket, initialData);
+    }
+});
+
+proxyServer.on('clientError', function (err, socket) {
+    try { socket.destroy(); } catch (e) {}
+});
+
+loadCachedUserscript();
+
+var cobaltReady = false;
+try {
+    cobaltReady = setupCobalt();
+} catch (err) {
+    log('cobalt setup error: ' + err);
+}
+
+log('service ' + VERSION + ' started (cobalt setup: ' + cobaltReady + ', userscript: ' + userscriptSource + ')');
+
+refreshUserscript();
+
+proxyServer.listen(PROXY_PORT, '0.0.0.0', function () {
+    log('proxy listening on ' + PROXY_PORT);
+});
+
+// To avoid issues on newer versions of Tizen.
+module.exports = {
+    onStart: function () {},
+    onRequest: function () {},
+    onStop: function () {}
+};

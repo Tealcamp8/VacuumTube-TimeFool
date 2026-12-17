@@ -1,0 +1,356 @@
+//the samsung tv host for timeFool. runs inside cobalt's youtube tv page, loaded by the tv shell's
+//local proxy. it supplies the browser pieces the youtube-tv package expects: config, session
+//storage, the xhr response hook, toasts and how to leave the app.
+;(function () {
+'use strict'
+
+var SESSION_KEY = 'vt-time-limit-session'
+var CONFIG_KEY = 'vacuumtube_tv_config'
+
+var DEFAULTS = {
+    enabled: true,
+    defaultMinutes: 20,
+    presets: [ 5, 10, 15, 20, 30, 45, 60 ],
+    layout: 'center',
+    includeProgress: true,
+    limitRewind: true,
+    allowPausing: true
+}
+
+var responseModifiers = []
+
+//overrides xmlhttprequest so timeFool can filter youtube's feed responses before the page reads them
+function installXhrHook() {
+    var Original = window.XMLHttpRequest
+    if (!Original || !Original.prototype) return
+
+    var textDescriptor = Object.getOwnPropertyDescriptor(Original.prototype, 'responseText')
+    if (!textDescriptor || !textDescriptor.get) return
+
+    var nativeText = textDescriptor.get
+    var responseDescriptor = Object.getOwnPropertyDescriptor(Original.prototype, 'response')
+    var nativeResponse = responseDescriptor && responseDescriptor.get
+    var events = [ 'readystatechange', 'load', 'loadend' ]
+
+    function WrappedXMLHttpRequest() {
+        var xhr = new Original()
+        var originalOpen = xhr.open
+        var originalSend = xhr.send
+        var originalAdd = xhr.addEventListener
+        var originalRemove = xhr.removeEventListener
+
+        var url = null
+        var modification = null
+        var modifiedText = null
+        var request = 0
+
+        function modifyResponse() {
+            if (modification) return modification
+
+            var current = request
+            modification = Promise.resolve().then(function () {
+                if (xhr.responseType !== '' && xhr.responseType !== 'text') return
+                if (xhr.status === 0) return
+
+                var text = nativeText.call(xhr)
+
+                return responseModifiers.reduce(function (chain, modifier) {
+                    return chain.then(function (value) {
+                        return Promise.resolve().then(function () {
+                            return modifier(url, value)
+                        }).then(function (modified) {
+                            return modified === undefined ? value : modified
+                        }, function (err) {
+                            console.error('[vacuumtube-tv] response modifier failed', err)
+                            return value
+                        })
+                    })
+                }, Promise.resolve(text)).then(function (finalText) {
+                    if (current === request) modifiedText = finalText
+                })
+            })
+
+            return modification
+        }
+
+        function callListener(listener, target, event) {
+            if (typeof listener === 'function') listener.call(target, event)
+            else if (listener && typeof listener.handleEvent === 'function') listener.handleEvent(event)
+        }
+
+        function wrapperFor(listener) {
+            return function (event) {
+                if (xhr.readyState === 4) {
+                    var current = request
+                    return modifyResponse().then(function () {
+                        if (current !== request) return
+                        callListener(listener, xhr, event)
+                    })
+                }
+
+                callListener(listener, xhr, event)
+            }
+        }
+
+        var wrappers = {}
+        events.forEach(function (type) { wrappers[type] = [] })
+
+        xhr.addEventListener = function (type, listener, options) {
+            if (events.indexOf(type) !== -1 && listener) {
+                var list = wrappers[type]
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i].original === listener) return originalAdd.call(this, type, list[i].wrapped, options)
+                }
+                var wrapped = wrapperFor(listener)
+                list.push({ original: listener, wrapped: wrapped })
+                return originalAdd.call(this, type, wrapped, options)
+            }
+            return originalAdd.apply(this, arguments)
+        }
+
+        xhr.removeEventListener = function (type, listener, options) {
+            if (events.indexOf(type) !== -1 && listener) {
+                var list = wrappers[type]
+                for (var i = 0; i < list.length; i++) {
+                    if (list[i].original === listener) return originalRemove.call(this, type, list[i].wrapped, options)
+                }
+            }
+            return originalRemove.apply(this, arguments)
+        }
+
+        events.forEach(function (type) {
+            var handler = null
+            var wrapper = null
+
+            Object.defineProperty(xhr, 'on' + type, {
+                configurable: true,
+                get: function () { return handler },
+                set: function (value) {
+                    if (wrapper) originalRemove.call(xhr, type, wrapper)
+                    handler = typeof value === 'function' ? value : null
+                    wrapper = handler ? wrapperFor(handler) : null
+                    if (wrapper) originalAdd.call(xhr, type, wrapper)
+                }
+            })
+        })
+
+        Object.defineProperty(xhr, 'responseText', {
+            configurable: true,
+            get: function () {
+                return modifiedText !== null ? modifiedText : nativeText.call(xhr)
+            }
+        })
+
+        if (nativeResponse) {
+            Object.defineProperty(xhr, 'response', {
+                configurable: true,
+                get: function () {
+                    if (modifiedText !== null && (xhr.responseType === '' || xhr.responseType === 'text')) return modifiedText
+                    return nativeResponse.call(xhr)
+                }
+            })
+        }
+
+        xhr.open = function (method, requestUrl) {
+            url = String(requestUrl)
+            modification = null
+            modifiedText = null
+            request++
+            return originalOpen.apply(this, arguments)
+        }
+
+        xhr.send = function (body) {
+            return originalSend.call(this, body)
+        }
+
+        return xhr
+    }
+
+    WrappedXMLHttpRequest.prototype = Original.prototype
+    ;[ 'UNSENT', 'OPENED', 'HEADERS_RECEIVED', 'LOADING', 'DONE' ].forEach(function (name) {
+        WrappedXMLHttpRequest[name] = Original[name]
+    })
+
+    window.XMLHttpRequest = WrappedXMLHttpRequest
+}
+
+function makeSessionStore() {
+    try {
+        var storage = window.sessionStorage
+        storage.setItem('__vt_probe', '1')
+        storage.removeItem('__vt_probe')
+        return storage
+    } catch (err) {}
+
+    //cobalt may not expose sessionStorage: window.name survives reloads in the same window and
+    //starts empty on a new launch
+    try {
+        window.name = window.name || '{}'
+        JSON.parse(window.name)
+        return {
+            getItem: function (key) {
+                try {
+                    var data = JSON.parse(window.name || '{}')
+                    return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : null
+                } catch (err) { return null }
+            },
+            setItem: function (key, value) {
+                try {
+                    var data = JSON.parse(window.name || '{}')
+                    data[key] = String(value)
+                    window.name = JSON.stringify(data)
+                } catch (err) {}
+            }
+        }
+    } catch (err) {}
+
+    //last resort: localStorage, with old sessions ignored so a new day starts fresh
+    return {
+        getItem: function (key) {
+            try {
+                var raw = window.localStorage.getItem(key)
+                if (!raw) return null
+                var parsed = JSON.parse(raw)
+                if (parsed && parsed.startedAt && Date.now() - parsed.startedAt > 12 * 60 * 60 * 1000) {
+                    window.localStorage.removeItem(key)
+                    return null
+                }
+                return raw
+            } catch (err) { return null }
+        },
+        setItem: function (key, value) {
+            try { window.localStorage.setItem(key, String(value)) } catch (err) {}
+        }
+    }
+}
+
+function readConfig() {
+    var config = {}
+    for (var key in DEFAULTS) {
+        if (Object.prototype.hasOwnProperty.call(DEFAULTS, key)) config[key] = DEFAULTS[key]
+    }
+
+    try {
+        var stored = JSON.parse(window.localStorage.getItem(CONFIG_KEY) || 'null')
+        if (stored && typeof stored === 'object') {
+            for (var name in stored) {
+                if (Object.prototype.hasOwnProperty.call(stored, name)) config[name] = stored[name]
+            }
+        }
+    } catch (err) {}
+
+    return config
+}
+
+var toastTimer = null
+
+function toast(title, text) {
+    try {
+        if (!document.body) return
+
+        var element = document.getElementById('vt-tv-toast')
+        if (!element) {
+            element = document.createElement('div')
+            element.id = 'vt-tv-toast'
+            element.style.cssText = 'position:fixed;top:48px;left:50%;margin-left:-380px;width:760px;box-sizing:border-box;padding:24px 32px;border-radius:16px;background:rgba(0,0,0,0.86);color:#fff;font-family:Roboto,Arial,sans-serif;z-index:2147483646;text-align:center;'
+            document.body.appendChild(element)
+        }
+
+        while (element.firstChild) element.removeChild(element.firstChild)
+
+        var heading = document.createElement('div')
+        heading.textContent = title || ''
+        heading.style.cssText = 'font-size:32px;font-weight:700;line-height:1.2;'
+
+        var message = document.createElement('div')
+        message.textContent = text || ''
+        message.style.cssText = 'font-size:24px;color:#cccccc;margin-top:8px;line-height:1.35;'
+
+        element.appendChild(heading)
+        element.appendChild(message)
+        element.style.display = 'block'
+
+        if (toastTimer) clearTimeout(toastTimer)
+        toastTimer = setTimeout(function () {
+            if (element) element.style.display = 'none'
+        }, 4000)
+    } catch (err) {
+        console.error('[vacuumtube-tv] failed to show a toast', err)
+    }
+}
+
+function leave() {
+    try {
+        if (window.h5vcc && window.h5vcc.tizentube && typeof window.h5vcc.tizentube.Exit === 'function') {
+            window.h5vcc.tizentube.Exit()
+            return
+        }
+    } catch (err) {}
+
+    try {
+        if (window.tizen && window.tizen.application && typeof window.tizen.application.getCurrentApplication === 'function') {
+            window.tizen.application.getCurrentApplication().exit()
+            return
+        }
+    } catch (err) {}
+
+    try {
+        window.close()
+    } catch (err) {}
+
+    //if the app is still here, tell the viewer how to close it with the remote
+    setTimeout(function () {
+        toast('Time is up', 'Press Exit or Home on your remote to close')
+    }, 500)
+}
+
+function start() {
+    var core = globalThis.TimeFoolCore
+    var timeFool = globalThis.TimeFoolYT
+
+    if (!core || !timeFool || typeof timeFool.install !== 'function') {
+        console.error('[vacuumtube-tv] timeFool scripts did not load')
+        return
+    }
+
+    installXhrHook()
+
+    var sessionStore = makeSessionStore()
+
+    function readSession() {
+        try {
+            var parsed = JSON.parse(sessionStore.getItem(SESSION_KEY) || 'null')
+            return core.isValidSession(parsed) ? parsed : null
+        } catch (err) {
+            return null
+        }
+    }
+
+    function writeSession(session) {
+        try {
+            sessionStore.setItem(SESSION_KEY, JSON.stringify(session))
+        } catch (err) {
+            console.error('[vacuumtube-tv] failed to save the session', err)
+        }
+    }
+
+    timeFool.install({
+        now: function () { return Date.now() },
+        getConfig: readConfig,
+        getStrings: function () { return null },
+        readSession: readSession,
+        writeSession: writeSession,
+        onResponse: function (handler) {
+            responseModifiers.push(function (url, text) { return handler(url, text) })
+            return function () {}
+        },
+        toast: toast,
+        leave: leave,
+        reload: function () { location.reload() },
+        isSettingsOpen: function () { return false },
+        isTv: true
+    })
+}
+
+start()
+})()
