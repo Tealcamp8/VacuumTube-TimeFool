@@ -176,24 +176,14 @@ function main() {
             '-extensions', 'v3_ca', '-notext'
         ], caDir)
 
-        run('openssl', [
-            'req', '-new', '-newkey', 'rsa:2048', '-nodes',
-            '-keyout', 'leaf.key', '-out', 'leaf.csr',
-            '-subj', '/CN=youtube.com'
-        ], caDir)
-
-        run('openssl', [
-            'ca', '-batch', '-config', 'ca.cnf',
-            '-in', 'leaf.csr', '-out', 'leaf.crt',
-            '-startdate', startDate, '-enddate', endDate,
-            '-extensions', 'v3_leaf', '-notext'
-        ], caDir)
-
-        run('openssl', [ 'verify', '-CAfile', 'ca.crt', 'leaf.crt' ], caDir)
+        // The leaf certificate is created on the TV at runtime (valid for 397 days from the TV's
+        // clock), so only the leaf key pair is needed at build time.
+        run('openssl', [ 'genrsa', '-out', 'leaf.key', '2048' ], caDir)
 
         const caCert = fs.readFileSync(path.join(caDir, 'ca.crt'), 'utf8')
-        const leafCert = fs.readFileSync(path.join(caDir, 'leaf.crt'), 'utf8') + caCert
+        const caKey = fs.readFileSync(path.join(caDir, 'ca.key'), 'utf8')
         const leafKey = fs.readFileSync(path.join(caDir, 'leaf.key'), 'utf8')
+        const leafSpki = crypto.createPublicKey(leafKey).export({ type: 'spki', format: 'der' }).toString('base64')
         const hashes = certHashes(caCert, caName)
 
         const userscript = buildUserscript()
@@ -203,8 +193,9 @@ function main() {
         const serviceTemplate = fs.readFileSync(path.join(tvDir, 'service', 'index.js'), 'utf8')
         const replacements = {
             __CA_CERT__: JSON.stringify(caCert),
-            __LEAF_CERT__: JSON.stringify(leafCert),
+            __CA_KEY__: JSON.stringify(caKey),
             __LEAF_KEY__: JSON.stringify(leafKey),
+            __LEAF_SPKI__: JSON.stringify(leafSpki),
             __CA_HASH_SHA1__: JSON.stringify(hashes.sha1),
             __CA_HASH_MD5__: JSON.stringify(hashes.md5),
             __BUNDLED_USERSCRIPT__: JSON.stringify(userscript),

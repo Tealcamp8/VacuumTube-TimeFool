@@ -9,10 +9,13 @@ var net = require('net');
 var tls = require('tls');
 var http = require('http');
 var url = require('url');
+var crypto = require('crypto');
 
 var CA_CERT = __CA_CERT__;
-var LEAF_CERT = __LEAF_CERT__;
+var CA_KEY = __CA_KEY__;
 var LEAF_KEY = __LEAF_KEY__;
+var LEAF_SPKI = __LEAF_SPKI__;
+var CA_NAME = 'VacuumTube TV Proxy CA';
 var CA_HASH_SHA1 = __CA_HASH_SHA1__;
 var CA_HASH_MD5 = __CA_HASH_MD5__;
 var BUNDLED_USERSCRIPT = __BUNDLED_USERSCRIPT__;
@@ -44,6 +47,136 @@ var seenTunnels = {};
 function toBuffer(value, encoding) {
     if (typeof Buffer.from === 'function') return Buffer.from(value, encoding || 'utf8');
     return new Buffer(value, encoding || 'utf8');
+}
+
+// Minimal DER builders for creating a fresh server certificate on the TV.
+function derLength(length) {
+    if (length < 0x80) return toBuffer([ length ], 'binary');
+    var bytes = [];
+    while (length > 0) {
+        bytes.unshift(length & 0xff);
+        length >>= 8;
+    }
+    return toBuffer([ 0x80 | bytes.length ].concat(bytes), 'binary');
+}
+
+function derEncode(tag, content) {
+    return Buffer.concat([ toBuffer([ tag ], 'binary'), derLength(content.length), content ]);
+}
+
+function derSequence(items) {
+    return derEncode(0x30, Buffer.concat(items));
+}
+
+function derSet(items) {
+    return derEncode(0x31, Buffer.concat(items));
+}
+
+function derOid(bytes) {
+    return derEncode(0x06, toBuffer(bytes, 'binary'));
+}
+
+function derUtf8(text) {
+    return derEncode(0x0c, toBuffer(text, 'utf8'));
+}
+
+function derInteger(bytes) {
+    if (bytes[0] & 0x80) bytes = Buffer.concat([ toBuffer([ 0 ], 'binary'), bytes ]);
+    return derEncode(0x02, bytes);
+}
+
+function pad2(value) {
+    var text = String(value);
+    return text.length < 2 ? '0' + text : text;
+}
+
+function derTime(date) {
+    var year = date.getUTCFullYear();
+    var body = pad2(date.getUTCMonth() + 1) + pad2(date.getUTCDate()) + pad2(date.getUTCHours()) + pad2(date.getUTCMinutes()) + pad2(date.getUTCSeconds()) + 'Z';
+    if (year >= 1950 && year <= 2049) return derEncode(0x17, toBuffer(pad2(year % 100) + body, 'latin1'));
+    var full = String(year);
+    while (full.length < 4) full = '0' + full;
+    return derEncode(0x18, toBuffer(full + body, 'latin1'));
+}
+
+function nameDer(commonName) {
+    return derSequence([ derSet([ derSequence([ derOid('\x55\x04\x03'), derUtf8(commonName) ]) ]) ]);
+}
+
+function extension(oidBytes, critical, value) {
+    var parts = [ derOid(oidBytes) ];
+    if (critical) parts.push(derEncode(0x01, toBuffer([ 0xff ], 'binary')));
+    parts.push(derEncode(0x04, value));
+    return derSequence(parts);
+}
+
+// Cobalt rejects server certificates whose validity is longer than 398 days because it treats
+// every certificate in its store as a public root. Build a fresh 397-day certificate for the
+// TV's current clock so a wrong clock at cold boot and a synced clock later both work.
+var leafCertCache = { pem: null, notBefore: 0, notAfter: 0 };
+
+function makeLeafCert(now) {
+    var notBefore = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    var notAfter = new Date(notBefore.getTime() + 396 * 24 * 60 * 60 * 1000);
+    var serial = crypto.randomBytes(8);
+    serial[0] = serial[0] & 0x7f;
+    if (serial[0] === 0) serial[0] = 1;
+
+    var algId = derSequence([
+        derOid('\x2a\x86\x48\x86\xf7\x0d\x01\x01\x0b'),
+        derEncode(0x05, toBuffer('', 'binary'))
+    ]);
+    var basicConstraints = extension('\x55\x1d\x13', true, derSequence([]));
+    var keyUsage = extension('\x55\x1d\x0f', true, derEncode(0x03, toBuffer('\x05\xa0', 'binary')));
+    var extKeyUsage = extension('\x55\x1d\x25', false, derSequence([
+        derOid('\x2b\x06\x01\x05\x05\x07\x03\x01')
+    ]));
+    var subjectAltName = extension('\x55\x1d\x11', false, derSequence([
+        derEncode(0x82, toBuffer('youtube.com', 'latin1')),
+        derEncode(0x82, toBuffer('*.youtube.com', 'latin1')),
+        derEncode(0x82, toBuffer('www.youtube.com', 'latin1'))
+    ]));
+
+    var tbs = derSequence([
+        derEncode(0xa0, derInteger(toBuffer([ 2 ], 'binary'))),
+        derInteger(serial),
+        algId,
+        nameDer(CA_NAME),
+        derSequence([ derTime(notBefore), derTime(notAfter) ]),
+        nameDer('youtube.com'),
+        toBuffer(LEAF_SPKI, 'base64'),
+        derEncode(0xa3, derSequence([ basicConstraints, keyUsage, extKeyUsage, subjectAltName ]))
+    ]);
+
+    var signer = crypto.createSign('RSA-SHA256');
+    signer.update(tbs);
+    var signature = signer.sign(CA_KEY);
+    var certDer = derSequence([
+        tbs,
+        algId,
+        derEncode(0x03, Buffer.concat([ toBuffer([ 0 ], 'binary'), signature ]))
+    ]);
+    var b64 = certDer.toString('base64').replace(/(.{64})/g, '$1\n');
+
+    return {
+        pem: '-----BEGIN CERTIFICATE-----\n' + b64 + '\n-----END CERTIFICATE-----\n',
+        notBefore: notBefore.getTime(),
+        notAfter: notAfter.getTime()
+    };
+}
+
+function getLeafCert() {
+    var now = Date.now();
+    if (leafCertCache.pem && now >= leafCertCache.notBefore + 60000 && now <= leafCertCache.notAfter - 60000) {
+        return leafCertCache.pem;
+    }
+
+    var made = makeLeafCert(new Date(now));
+    leafCertCache.pem = made.pem + CA_CERT;
+    leafCertCache.notBefore = made.notBefore;
+    leafCertCache.notAfter = made.notAfter;
+    log('generated leaf certificate (valid ' + new Date(made.notBefore).toISOString() + ' to ' + new Date(made.notAfter).toISOString() + ')');
+    return leafCertCache.pem;
 }
 
 function endsWith(value, suffix) {
@@ -555,12 +688,18 @@ function tunnel(hostname, port, clientSocket, initialData) {
 }
 
 function mitm(hostname, port, clientSocket, initialData) {
+    var secured = false;
     clientSocket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    clientSocket.on('error', function () {
+    clientSocket.on('error', function (err) {
+        log('MITM client socket error for ' + hostname + ': ' + (err && err.message || err));
         try { clientSocket.destroy(); } catch (e) {}
     });
+    clientSocket.on('close', function () {
+        if (!secured) log('MITM app closed ' + hostname + ' before TLS finished (it likely rejected the proxy certificate)');
+    });
 
-    var tlsServer = tls.createServer({ key: LEAF_KEY, cert: LEAF_CERT }, function (tlsSocket) {
+    var tlsServer = tls.createServer({ key: LEAF_KEY, cert: getLeafCert() }, function (tlsSocket) {
+        secured = true;
         httpServer.emit('connection', tlsSocket);
     });
 
@@ -661,7 +800,7 @@ proxyServer.on('connect', function (request, clientSocket, initialData) {
     var port = parseInt(parts[1] || '443', 10);
 
     if (hostname === 'youtube.com' || endsWith(hostname, '.youtube.com')) {
-        log('CONNECT ' + hostname + ':' + port + ' (MITM)');
+        log('CONNECT ' + hostname + ':' + port + ' (MITM) from ' + clientSocket.remoteAddress);
         mitm(hostname, port, clientSocket, initialData);
     } else {
         logOnce('tunnel:' + hostname, 'CONNECT ' + hostname + ':' + port + ' (tunnel)');
