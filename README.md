@@ -70,7 +70,7 @@ Otherwise, you can use a distribution package or a portable one. If you don't kn
 
 ### Samsung TV (Tizen 6+, 2021 and newer)
 
-Samsung TVs run Tizen, not Electron, so the TV version is a small Tizen app that runs YouTube TV through Samsung's Cobalt engine and adds the timeFool time limit. It comes in two packages:
+Samsung TVs run Tizen, not Electron, so the TV version is a small Tizen app that runs YouTube TV through Samsung's Cobalt engine, loads VacuumTube's own preload features through a small compatibility layer, and adds the timeFool time limit. It comes in two packages:
 
 - [VacuumTube-TV-Starter.wgt](https://github.com/Tealcamp8/VacuumTube-TimeFool/releases/latest/download/VacuumTube-TV-Starter.wgt): the app to open from the home row. It starts the proxy, then opens the player.
 - [VacuumTube-TV.wgt](https://github.com/Tealcamp8/VacuumTube-TimeFool/releases/latest/download/VacuumTube-TV.wgt): the Cobalt player. Keep it installed, but open **VacuumTube** (the Starter app), not **VacuumTube TV**.
@@ -84,7 +84,21 @@ Install both with [Apps2Samsung](https://github.com/reisxd/Apps2Samsung):
 5. Repeat for `VacuumTube-TV-Starter.wgt`.
 6. Put **VacuumTube** (Starter) on the home row and open it. It starts its own proxy copy and then opens the player. After a full restart, always open the Starter app, because the TV does not reliably start background services at boot.
 
-The installed shell loads the timeFool userscript from the latest GitHub release at launch, so timeFool changes ship with regular releases without reinstalling the `.wgt`. Changes to the shell itself need a new `.wgt` install. Open **Settings → VacuumTube → VacuumTube Settings** in YouTube TV to change the time-limit options. If something fails, open `http://<TV-IP>:8101/__vtlog` on a computer or phone on the same network to see the proxy log.
+The installed shell loads the VacuumTube TV userscript from the latest GitHub release at launch, so feature changes ship with regular releases without reinstalling the `.wgt`. Changes to the shell itself need a new `.wgt` install. Open **Settings → VacuumTube → VacuumTube Settings** in YouTube TV to change the VacuumTube options. The TV settings screen has General, Playback, Appearance, Controls & Devices and Advanced categories and covers:
+
+- Block Ads, SponsorBlock (with segment categories), DeArrow, Return Dislikes
+- Block Continue Watching, Remove Super Resolution, Time Limit (with prompt times and position)
+- Hide Shorts, Guide Tabs, Unlock Resolution, Filter Video Codecs (h264ify)
+- Pause on Blur, Default Guest Mode, Screensaver Dimmer, Low Memory Mode
+- Optional features: Music Mode, Show Remaining Time, Ultrawide Support
+- Touch Overlay, Controller Support, Custom CSS (Userstyles)
+- The desktop input helpers also come along: keyboard volume, playback speed, captions, long-press Enter, right-click back and controller mapping
+
+Custom CSS files go in `/home/owner/share/vacuumtube-tv-userstyles` on the TV. The folder is created by the updated `.wgt` service; install the updated `VacuumTube-TV.wgt` and `VacuumTube-TV-Starter.wgt` to use Custom CSS. All other features load from the userscript fetched from the latest release, so reopening the Starter app after a release update is enough for them.
+
+Desktop-only settings are not in the TV menu: Fullscreen, No Window Decorations, Keep on Top, Hardware Decoding, Wayland HDR and Automatic Updates (the TV shell always loads the latest release userscript). Device Discoverability (DIAL) uses the TV's own casting support and is not reimplemented by the TV userscript.
+
+If something fails, open `http://<TV-IP>:8101/__vtlog` on a computer or phone on the same network to see the proxy log. The log reports how many VacuumTube modules loaded and any module error.
 
 ## Settings
 

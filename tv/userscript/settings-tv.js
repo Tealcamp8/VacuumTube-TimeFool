@@ -67,6 +67,20 @@ const STYLE = `
     color: #aaaaaa;
 }
 
+.vt-intro {
+    margin-top: 16px;
+    padding: 16px 20px;
+    border-radius: 12px;
+    background: #2f2b1e;
+    color: #e8d9a8;
+    font-size: 20px;
+    line-height: 1.35;
+}
+
+.vt-intro-empty {
+    display: none;
+}
+
 .vt-list {
     display: flex;
     flex-direction: column;
@@ -143,6 +157,46 @@ const MIN_MINUTES = 1
 const MAX_MINUTES = 600
 const COMMON_PRESETS = [ 5, 10, 15, 20, 30, 45, 60, 90, 120 ]
 
+const SPONSORBLOCK_CATEGORIES = [
+    { name: 'sponsor', title: 'Sponsor', desc: 'Paid promotion, paid referrals and direct advertisements' },
+    { name: 'selfpromo', title: 'Unpaid/Self Promotion', desc: 'Merchandise, donations and other unpaid self-promotion' },
+    { name: 'interaction', title: 'Interaction Reminder (Subscribe)', desc: 'Short reminders to like, subscribe or follow' },
+    { name: 'intro', title: 'Intermission/Intro Animation', desc: 'Intervals without actual content, like intros' },
+    { name: 'outro', title: 'Endcards/Credits', desc: 'Credits or endcards' },
+    { name: 'preview', title: 'Preview/Recap', desc: 'Clips that show what is coming up or repeat earlier content' },
+    { name: 'hook', title: 'Hook/Greetings', desc: 'Narrated trailers, greetings and goodbyes' },
+    { name: 'filler', title: 'Tangents/Jokes', desc: 'Tangential scenes or jokes not needed for the main content' }
+]
+
+const CODECS = [
+    { id: 'webm', label: 'WebM' },
+    { id: 'vp8', label: 'VP8' },
+    { id: 'vp9', label: 'VP9' },
+    { id: 'av1', label: 'AV1' }
+]
+
+const GUIDE_TABS = [
+    { name: 'search', label: 'Search' },
+    { name: 'shorts', label: 'Shorts' },
+    { name: 'subscriptions', label: 'Subscriptions' },
+    { name: 'library', label: 'Library' },
+    { name: 'gaming', label: 'Gaming' },
+    { name: 'music', label: 'Music' },
+    { name: 'news', label: 'News' },
+    { name: 'podcasts', label: 'Podcasts' },
+    { name: 'movies_and_tv', label: 'Movies & TV' },
+    { name: 'live', label: 'Live' },
+    { name: 'sports', label: 'Sports' }
+]
+
+const RELOAD_KEYS = [
+    'low_memory_mode',
+    'h264ify',
+    'disabled_tabs',
+    'unlock_resolution',
+    'touch_overlay'
+]
+
 function clampMinutes(value, fallback) {
     let minutes = Math.round(Number(value))
     if (!Number.isFinite(minutes) || minutes <= 0) minutes = fallback
@@ -161,6 +215,15 @@ function normalizePresets(value) {
 function formatPresets(list) {
     if (!list.length) return 'None'
     return list.join(', ') + ' min'
+}
+
+function countOn(config, keys) {
+    return keys.filter((key) => config[key]).length
+}
+
+function needsRestart(key) {
+    if (RELOAD_KEYS.indexOf(key) !== -1) return true
+    return key.indexOf('h264ify_disable_') === 0
 }
 
 //adds a VacuumTube category with an action button to the youtube tv settings response
@@ -202,7 +265,7 @@ function injectSettingsJson(json) {
                 {
                     settingActionRenderer: {
                         title: { runs: [ { text: 'VacuumTube Settings' } ] },
-                        summary: { runs: [ { text: 'Time limit options' } ] },
+                        summary: { runs: [ { text: 'All VacuumTube settings' } ] },
                         actionLabel: { runs: [ { text: 'Open' } ] },
                         itemId: 'VACUUMTUBE_SETTINGS',
                         trackingParams: 'null',
@@ -251,13 +314,13 @@ function createElement(tag, className, text) {
 
 function create(options = {}) {
     let open = false
-    let page = 'root'
-    let index = 0
+    let stack = [ { page: 'root', index: 0 } ]
     let rows = []
     let host = null
     let shadow = null
     let titleElement = null
     let subtitleElement = null
+    let introElement = null
     let listElement = null
     let hintElement = null
 
@@ -271,6 +334,22 @@ function create(options = {}) {
 
     function setConfig(patch) {
         if (options.setConfig) options.setConfig(patch)
+    }
+
+    function showToast(title, text) {
+        if (typeof options.toast !== 'function') return
+        try { options.toast(title, text) } catch (err) {}
+    }
+
+    function applyConfig(key, value, restart) {
+        setConfig({ [key]: value })
+        if (restart || needsRestart(key)) {
+            showToast('VacuumTube', 'Restart VacuumTube to apply this change')
+        }
+    }
+
+    function current() {
+        return stack[stack.length - 1]
     }
 
     function ensureMounted() {
@@ -298,12 +377,14 @@ function create(options = {}) {
 
         titleElement = createElement('div', 'vt-title')
         subtitleElement = createElement('div', 'vt-subtitle')
+        introElement = createElement('div', 'vt-intro vt-intro-empty')
         listElement = createElement('div', 'vt-list')
         hintElement = createElement('div', 'vt-hint')
 
         let panel = createElement('div', 'vt-panel')
         panel.appendChild(titleElement)
         panel.appendChild(subtitleElement)
+        panel.appendChild(introElement)
         panel.appendChild(listElement)
         panel.appendChild(hintElement)
 
@@ -336,11 +417,206 @@ function create(options = {}) {
         }
     }
 
-    function buildRows() {
-        let config = getConfig()
+    function toggleRow(config, key, title, description, extra = {}) {
+        let active = config[key] === true
+        let row = {
+            title,
+            description,
+            value: active ? 'On' : 'Off',
+            adjust: (direction) => applyConfig(key, !active, extra.restart),
+            activate: null
+        }
+
+        if (extra.page) {
+            row.activate = () => openPage(extra.page)
+        } else {
+            row.activate = () => applyConfig(key, !active, extra.restart)
+        }
+
+        return row
+    }
+
+    function pageRow(page, title, description, value) {
+        return {
+            title,
+            description,
+            value,
+            activate: () => openPage(page),
+            adjust: null
+        }
+    }
+
+    function choiceRow(config, key, title, description, choices, formatter, extra = {}) {
+        let currentValue = config[key]
+        let position = choices.findIndex((value) => value === currentValue || String(value) === String(currentValue))
+        if (position === -1) position = 0
+
+        function setPosition(next) {
+            let count = choices.length
+            let value = choices[((next % count) + count) % count]
+            applyConfig(key, value, extra.restart)
+        }
+
+        return {
+            title,
+            description,
+            value: formatter(choices[position]),
+            activate: () => setPosition(position + 1),
+            adjust: (direction) => setPosition(position + direction)
+        }
+    }
+
+    function buildRows(page, config) {
+        if (page === 'general') {
+            let result = [
+                toggleRow(config, 'pause_on_blur', 'Pause on Blur', 'Pause the video when the app loses focus'),
+                toggleRow(config, 'default_guest_mode', 'Default Guest Mode', 'Automatically enter guest mode on launch'),
+                toggleRow(config, 'screensaver_enabled', 'Screensaver Dimmer', 'Dim the screen after inactivity when menus are idle or video is paused')
+            ]
+
+            if (config.screensaver_enabled === true) {
+                result.push(choiceRow(config, 'screensaver_timeout', 'Dim After', 'Minutes of inactivity before dimming', [ 1, 2, 5, 10, 15, 30 ], (value) => value + ' minutes'))
+                result.push(choiceRow(config, 'screensaver_dim_percentage', 'Dimming Level', 'How dark the screen gets. 100% turns it fully black', [ 50, 75, 90, 100 ], (value) => value + '%'))
+            }
+
+            return result
+        }
+
+        if (page === 'playback') {
+            let sponsorCount = countOn(config, SPONSORBLOCK_CATEGORIES.map((category) => `sponsorblock_skip_${category.name}`))
+            let codecCount = countOn(config, CODECS.map((codec) => `h264ify_disable_${codec.id}`))
+            let minutes = clampMinutes(config.time_limit_minutes, DEFAULT_MINUTES)
+
+            return [
+                toggleRow(config, 'adblock', 'Block Ads', 'Blocks video and feed ads'),
+                Object.assign(toggleRow(config, 'sponsorblock', 'SponsorBlock', 'Skips sponsor segments using a crowdsourced database', { page: 'sponsorblock' }), { value: sponsorCount + ' of ' + SPONSORBLOCK_CATEGORIES.length }),
+                toggleRow(config, 'block_continue_watching', 'Block Continue Watching', 'Blocks the "Video paused. Continue watching?" prompt'),
+                toggleRow(config, 'dearrow', 'DeArrow', 'Replaces titles and thumbnails with less sensationalized versions'),
+                toggleRow(config, 'dislikes', 'Return Dislikes', 'Shows rough dislike counts from community data'),
+                Object.assign(toggleRow(config, 'time_limit_enabled', 'Time Limit', 'Ask how long to watch, hide videos that do not fit, and close when the time is up', { page: 'time_limit' }), { value: minutes + ' minutes' }),
+                toggleRow(config, 'unlock_resolution', 'Unlock Resolution', 'Allow videos at resolutions above the screen resolution'),
+                toggleRow(config, 'remove_super_resolution', 'Remove Super Resolution', 'Removes AI upscaled "Super resolution" qualities'),
+                Object.assign(toggleRow(config, 'h264ify', 'Filter Video Codecs', 'Codec filtering options. Changes take effect after a relaunch', { page: 'h264ify' }), { value: codecCount + ' of ' + CODECS.length })
+            ]
+        }
+
+        if (page === 'appearance') {
+            let enabledTabs = GUIDE_TABS.filter((tab) => !(Array.isArray(config.disabled_tabs) ? config.disabled_tabs : []).includes(tab.name)).length
+            return [
+                toggleRow(config, 'hide_shorts', 'Hide Shorts', 'Hides YouTube Shorts from the homepage'),
+                pageRow('guide_tabs', 'Guide Tabs', 'Choose which sidebar guide tabs are shown', enabledTabs + ' of ' + GUIDE_TABS.length),
+                toggleRow(config, 'userstyles', 'Custom CSS (Userstyles)', 'Enable CSS files from the vacuumtube-tv-userstyles folder')
+            ]
+        }
+
+        if (page === 'controls') {
+            return [
+                toggleRow(config, 'controller_support', 'Controller Support', 'Enables support for game controllers, including navigation and video controls'),
+                toggleRow(config, 'touch_overlay', 'Touch Overlay', 'Enables on-screen touch controls when touch input is detected', { restart: true })
+            ]
+        }
+
+        if (page === 'advanced') {
+            return [
+                toggleRow(config, 'low_memory_mode', 'Low Memory Mode', 'Tells YouTube to use low memory mode. Relaunch after toggling', { restart: true }),
+                toggleRow(config, 'features_enabled', 'Enable optional features', 'I understand that these features are outside VacuumTube\'s default experience and may change or break', { page: 'features' })
+            ]
+        }
+
+        if (page === 'sponsorblock') {
+            let result = [
+                toggleRow(config, 'sponsorblock', 'SponsorBlock', 'Skip sponsor segments using a crowdsourced database')
+            ]
+
+            for (let category of SPONSORBLOCK_CATEGORIES) {
+                result.push(toggleRow(config, `sponsorblock_skip_${category.name}`, category.title, category.desc))
+            }
+
+            return result
+        }
+
+        if (page === 'h264ify') {
+            let result = [
+                toggleRow(config, 'h264ify', 'Enable codec filter (h264ify)', 'Block selected video codecs. May reduce available resolutions. Relaunch after toggling', { restart: true })
+            ]
+
+            for (let codec of CODECS) {
+                result.push(toggleRow(config, `h264ify_disable_${codec.id}`, 'Disable ' + codec.label, 'Block ' + codec.label + ' streams. Relaunch after toggling', { restart: true }))
+            }
+
+            return result
+        }
+
+        if (page === 'guide_tabs') {
+            let disabled = Array.isArray(config.disabled_tabs) ? config.disabled_tabs : []
+
+            return GUIDE_TABS.map((tab) => {
+                let active = !disabled.includes(tab.name)
+                let next = active
+                    ? disabled.filter((name) => name !== tab.name)
+                    : [ ...disabled, tab.name ]
+
+                return {
+                    title: tab.label,
+                    description: 'Show the ' + tab.label + ' tab in the guide',
+                    value: active ? 'On' : 'Off',
+                    activate: () => applyConfig('disabled_tabs', next, true),
+                    adjust: () => applyConfig('disabled_tabs', next, true)
+                }
+            })
+        }
+
+        if (page === 'features') {
+            let result = [
+                toggleRow(config, 'features_enabled', 'Enable optional features', 'I understand that these features are outside VacuumTube\'s default experience and may change or break')
+            ]
+
+            if (config.features_enabled === true) {
+                result.push(
+                    toggleRow(config, 'music_mode_feature', 'Music Mode', 'Adds a Music Mode toggle to the video settings menu for audio-only playback'),
+                    toggleRow(config, 'remaining_time_feature', 'Show Remaining Time', 'Shows the remaining video runtime instead of the elapsed time. Press R to toggle it'),
+                    toggleRow(config, 'ultrawide_feature', 'Ultrawide Support', 'Expands the interface to fill ultrawide displays')
+                )
+            }
+
+            return result
+        }
+
+        if (page === 'time_limit') {
+            let minutes = clampMinutes(config.time_limit_minutes, DEFAULT_MINUTES)
+            let layout = config.time_limit_layout === 'side' ? 'side' : 'center'
+
+            return [
+                toggleRow(config, 'time_limit_enabled', 'Time limit', 'Ask how long to watch and hide videos that do not fit'),
+                {
+                    title: 'Default time',
+                    description: 'Used when the prompt is dismissed. Left and right change it by 5 minutes',
+                    value: minutes + ' minutes',
+                    activate: () => {},
+                    adjust: (direction) => applyConfig('time_limit_minutes', clampMinutes(minutes + direction * 5, minutes))
+                },
+                toggleRow(config, 'time_limit_show_in_progress', 'Count partly watched videos', 'Count the rest of a partly watched video instead of its full length'),
+                toggleRow(config, 'time_limit_limit_rewind', 'Limit rewinding', 'Rewind stops where the rest of the video equals the time left'),
+                toggleRow(config, 'time_limit_allow_pausing', 'Allow pausing', 'When off, pausing is blocked if the video outlasts the timer'),
+                {
+                    title: 'Prompt position',
+                    description: 'Where the timer prompt appears',
+                    value: layout === 'side' ? 'Side' : 'Center',
+                    activate: () => applyConfig('time_limit_layout', layout === 'side' ? 'center' : 'side'),
+                    adjust: () => applyConfig('time_limit_layout', layout === 'side' ? 'center' : 'side')
+                },
+                {
+                    title: 'Prompt times',
+                    description: 'Choose the preset times shown in the timer prompt',
+                    value: formatPresets(normalizePresets(config.time_limit_presets)),
+                    activate: () => openPage('presets'),
+                    adjust: null
+                }
+            ]
+        }
 
         if (page === 'presets') {
-            let presets = normalizePresets(config.presets)
+            let presets = normalizePresets(config.time_limit_presets)
             let values = COMMON_PRESETS.slice()
 
             for (let value of presets) {
@@ -350,92 +626,106 @@ function create(options = {}) {
 
             return values.map((value) => {
                 let selected = presets.indexOf(value) !== -1
+                let toggle = () => {
+                    let next = presets.slice()
+                    let position = next.indexOf(value)
+                    if (position === -1) next.push(value)
+                    else next.splice(position, 1)
+                    next.sort((a, b) => a - b)
+                    applyConfig('time_limit_presets', next)
+                }
 
                 return {
                     title: (selected ? '✓ ' : '') + value + ' minutes',
                     description: selected ? 'Shown in the timer prompt' : 'Not shown',
                     value: selected ? 'On' : 'Off',
-                    activate: () => togglePreset(value),
-                    adjust: () => togglePreset(value)
+                    activate: toggle,
+                    adjust: toggle
                 }
             })
         }
 
-        let enabled = config.enabled !== false
-        let minutes = clampMinutes(config.defaultMinutes, DEFAULT_MINUTES)
-        let includeProgress = config.includeProgress !== false
-        let limitRewind = config.limitRewind !== false
-        let allowPausing = config.allowPausing !== false
-        let layout = config.layout === 'side' ? 'side' : 'center'
-
-        let toggleRow = (title, description, active, key) => ({
-            title,
-            description,
-            value: active ? 'On' : 'Off',
-            activate: () => setConfig({ [key]: !active }),
-            adjust: () => setConfig({ [key]: !active })
-        })
-
         return [
-            toggleRow('Time limit', 'Ask how long to watch and hide videos that do not fit', enabled, 'enabled'),
             {
-                title: 'Default time',
-                description: 'Used when the prompt is dismissed. Left and right change it by 5 minutes',
-                value: minutes + ' minutes',
-                activate: () => {},
-                adjust: (direction) => setConfig({ defaultMinutes: clampMinutes(minutes + direction * 5, minutes) })
-            },
-            toggleRow('Count partly watched videos', 'Count the rest of a partly watched video instead of its full length', includeProgress, 'includeProgress'),
-            toggleRow('Limit rewinding', 'Rewind stops where the rest of the video equals the time left', limitRewind, 'limitRewind'),
-            toggleRow('Allow pausing', 'When off, pausing is blocked if the video outlasts the timer', allowPausing, 'allowPausing'),
-            {
-                title: 'Prompt position',
-                description: 'Where the timer prompt appears',
-                value: layout === 'side' ? 'Side' : 'Center',
-                activate: () => setConfig({ layout: layout === 'side' ? 'center' : 'side' }),
-                adjust: () => setConfig({ layout: layout === 'side' ? 'center' : 'side' })
+                title: 'General',
+                description: 'How VacuumTube behaves',
+                activate: () => openPage('general'),
+                adjust: null
             },
             {
-                title: 'Prompt times',
-                description: 'Choose the preset times shown in the timer prompt',
-                value: formatPresets(normalizePresets(config.presets)),
-                activate: () => {
-                    page = 'presets'
-                    index = 0
-                    render()
-                },
+                title: 'Playback',
+                description: 'Control what plays and how videos are presented',
+                activate: () => openPage('playback'),
+                adjust: null
+            },
+            {
+                title: 'Appearance',
+                description: 'Change what the interface shows and how it looks',
+                activate: () => openPage('appearance'),
+                adjust: null
+            },
+            {
+                title: 'Controls & Devices',
+                description: 'Input methods and connected devices',
+                activate: () => openPage('controls'),
+                adjust: null
+            },
+            {
+                title: 'Advanced',
+                description: 'Performance tweaks and optional features',
+                activate: () => openPage('advanced'),
                 adjust: null
             }
         ]
     }
 
-    function togglePreset(value) {
-        let presets = normalizePresets(getConfig().presets)
-        let position = presets.indexOf(value)
+    function pageInfo(page) {
+        if (page === 'general') return { title: 'General', subtitle: 'How VacuumTube behaves', hint: 'OK: change    Left/Right: adjust    Back: return' }
+        if (page === 'playback') return { title: 'Playback', subtitle: 'Control what plays and how videos are presented', hint: 'OK: open/change    Left/Right: toggle    Back: return' }
+        if (page === 'appearance') return { title: 'Appearance', subtitle: 'Change what the interface shows and how it looks', hint: 'OK: change    Left/Right: adjust    Back: return' }
+        if (page === 'controls') return { title: 'Controls & Devices', subtitle: 'Input methods and connected devices', hint: 'OK: change    Left/Right: adjust    Back: return' }
+        if (page === 'advanced') return { title: 'Advanced', subtitle: 'Performance tweaks and optional features', hint: 'OK: open/change    Left/Right: toggle    Back: return' }
+        if (page === 'sponsorblock') return { title: 'SponsorBlock', subtitle: 'Choose which segments to skip', hint: 'OK: change    Left/Right: adjust    Back: return' }
+        if (page === 'h264ify') return { title: 'Filter Video Codecs', subtitle: 'Relaunch after toggling', hint: 'OK: change    Left/Right: adjust    Back: return' }
+        if (page === 'guide_tabs') return { title: 'Guide Tabs', subtitle: 'Relaunch after changing', hint: 'OK: change    Left/Right: adjust    Back: return' }
+        if (page === 'features') return {
+            title: 'Features',
+            subtitle: 'Not part of the default experience',
+            intro: 'These optional features extend VacuumTube beyond the standard TV YouTube experience. They rely on internal YouTube behavior and may change or break without notice.',
+            hint: 'OK: change    Left/Right: adjust    Back: return'
+        }
+        if (page === 'time_limit') return { title: 'Time Limit', subtitle: 'Time limit options for VacuumTube TV', hint: 'OK: open/change    Left/Right: adjust    Back: return' }
+        if (page === 'presets') return { title: 'Prompt times', subtitle: 'Select the times offered in the timer prompt', hint: 'OK: toggle    Back: return' }
+        return { title: 'VacuumTube Settings', subtitle: 'VacuumTube options for Samsung TV', hint: 'OK: open    Back: close' }
+    }
 
-        if (position === -1) presets.push(value)
-        else presets.splice(position, 1)
-
-        presets.sort((a, b) => a - b)
-        setConfig({ presets })
+    function openPage(page) {
+        stack.push({ page, index: 0 })
+        render()
     }
 
     function render() {
-        rows = buildRows()
-        index = Math.max(0, Math.min(rows.length - 1, index))
+        let frame = current()
+        let config = getConfig()
+        rows = buildRows(frame.page, config)
+        frame.index = Math.max(0, Math.min(rows.length - 1, frame.index))
 
-        titleElement.textContent = page === 'presets' ? 'Prompt times' : 'VacuumTube Settings'
-        subtitleElement.textContent = page === 'presets'
-            ? 'Select the times offered in the timer prompt'
-            : 'Time limit options for VacuumTube TV'
-        hintElement.textContent = page === 'presets'
-            ? 'OK: toggle    Back: return'
-            : 'OK: change    Left/Right: adjust    Back: close'
+        let info = pageInfo(frame.page)
+        titleElement.textContent = info.title
+        subtitleElement.textContent = info.subtitle
+        if (info.intro) {
+            introElement.textContent = info.intro
+            introElement.classList.remove('vt-intro-empty')
+        } else {
+            introElement.textContent = ''
+            introElement.classList.add('vt-intro-empty')
+        }
+        hintElement.textContent = info.hint
 
         while (listElement.firstChild) listElement.removeChild(listElement.firstChild)
 
         rows.forEach((row, position) => {
-            let node = createElement('div', `vt-row${position === index ? ' vt-focused' : ''}`)
+            let node = createElement('div', `vt-row${position === frame.index ? ' vt-focused' : ''}`)
 
             let top = createElement('div', 'vt-row-top')
             top.appendChild(createElement('div', 'vt-row-title', row.title))
@@ -446,7 +736,7 @@ function create(options = {}) {
 
             node.addEventListener('click', (event) => {
                 event.stopPropagation()
-                index = position
+                frame.index = position
                 render()
                 activate()
             })
@@ -456,13 +746,15 @@ function create(options = {}) {
     }
 
     function move(step) {
+        let frame = current()
         if (!rows.length) return
-        index = (index + step + rows.length) % rows.length
+        frame.index = (frame.index + step + rows.length) % rows.length
         render()
     }
 
     function activate() {
-        let row = rows[index]
+        let frame = current()
+        let row = rows[frame.index]
         if (!row || !row.activate) return
 
         row.activate()
@@ -470,7 +762,8 @@ function create(options = {}) {
     }
 
     function adjust(direction) {
-        let row = rows[index]
+        let frame = current()
+        let row = rows[frame.index]
         if (!row || !row.adjust) return
 
         row.adjust(direction)
@@ -478,9 +771,8 @@ function create(options = {}) {
     }
 
     function back() {
-        if (page === 'presets') {
-            page = 'root'
-            index = 0
+        if (stack.length > 1) {
+            stack.pop()
             render()
             return
         }
@@ -520,8 +812,7 @@ function create(options = {}) {
         ensureMounted()
 
         open = true
-        page = 'root'
-        index = 0
+        stack = [ { page: 'root', index: 0 } ]
         setHidden(false)
         render()
         report('settings: overlay opened')

@@ -25,6 +25,7 @@ var LABEL = __LABEL__;
 var SHARE_DIR = process.env.VT_TV_SHARE_DIR || '/home/owner/share';
 var CONTENT_DST = SHARE_DIR + '/vacuumtube-tv-content';
 var USERSCRIPT_CACHE = SHARE_DIR + '/vacuumtube-tv-user.js';
+var USERSTYLES_DIR = SHARE_DIR + '/vacuumtube-tv-userstyles';
 var LOG_FILE = SHARE_DIR + '/vacuumtube-tv.log';
 var COBALT_SOURCES = [];
 if (process.env.VT_TV_COBALT_SRC) COBALT_SOURCES.push(process.env.VT_TV_COBALT_SRC);
@@ -566,11 +567,47 @@ function injectUserscript(html) {
     return tag + html;
 }
 
+function readUserstyles() {
+    var styles = [];
+    try {
+        if (!fs.existsSync(USERSTYLES_DIR)) {
+            mkdirp(USERSTYLES_DIR);
+            return styles;
+        }
+        var names = fs.readdirSync(USERSTYLES_DIR);
+        for (var i = 0; i < names.length; i++) {
+            var name = names[i];
+            if (!endsWith(name.toLowerCase(), '.css')) continue;
+            try {
+                styles.push({
+                    filename: name,
+                    css: fs.readFileSync(USERSTYLES_DIR + '/' + name, 'utf8')
+                });
+            } catch (err) {}
+        }
+    } catch (err) {
+        log('userstyles read failed: ' + (err && err.message || err));
+    }
+    return styles;
+}
+
 function handleMitmRequest(request, response) {
     var started = Date.now();
     var hostHeader = request.headers.host || 'www.youtube.com';
     var hostname = hostHeader.split(':')[0];
     var requestPath = request.url || '/';
+
+    if (requestPath.split('?')[0] === '/__vtuserstyles') {
+        var stylesBody = toBuffer(JSON.stringify(readUserstyles()), 'utf8');
+        response.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': stylesBody.length,
+            'Cache-Control': 'no-store',
+            'Connection': 'close'
+        });
+        response.end(stylesBody);
+        return;
+    }
 
     if (requestPath.split('?')[0] === '/__vtclientlog') {
         var parsedLog = url.parse(requestPath, true);
@@ -762,6 +799,11 @@ var proxyServer = http.createServer(function (request, response) {
         return;
     }
 
+    if (requestPath.indexOf('/__vtuserstyles') === 0) {
+        sendText(response, 200, 'application/json; charset=utf-8', JSON.stringify(readUserstyles()));
+        return;
+    }
+
     if (requestPath.indexOf('/__vtstatus') === 0) {
         sendText(response, 200, 'application/json; charset=utf-8', statusJson());
         return;
@@ -826,6 +868,10 @@ process.on('unhandledRejection', function (err) {
 
 rotateLog();
 log('service ' + VERSION + ' (' + LABEL + ') starting (node ' + process.version + ', pid ' + process.pid + ')');
+
+try {
+    if (!fs.existsSync(USERSTYLES_DIR)) mkdirp(USERSTYLES_DIR);
+} catch (err) {}
 
 loadCachedUserscript();
 

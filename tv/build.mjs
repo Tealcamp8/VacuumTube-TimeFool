@@ -92,15 +92,84 @@ function certHashes(caPem, commonName) {
 }
 
 function buildUserscript() {
-    const files = [
+    const timeFoolFiles = [
         'timeFool/packages/core/index.js',
         'timeFool/packages/youtube-tv/tiles.js',
         'timeFool/packages/youtube-tv/filter.js',
         'timeFool/packages/youtube-tv/dialog.js',
-        'timeFool/packages/youtube-tv/install.js',
-        'tv/userscript/settings-tv.js',
-        'tv/userscript/host-tv.js'
+        'timeFool/packages/youtube-tv/install.js'
     ]
+
+    const preloadFiles = [
+        'src/preload/util/functions.js',
+        'src/preload/util/patchFunction.js',
+        'src/preload/util/css.js',
+        'src/preload/util/ui.js',
+        'src/preload/util/shortcuts.js',
+        'src/preload/util/configOverrides.js',
+        'src/preload/util/jsonModifiers.js',
+        'src/preload/util/xhrModifiers.js',
+        'src/preload/util/resolveCommandModifiers.js',
+        'src/preload/util/localeProvider.js',
+        'src/preload/util/controller.js',
+        'src/preload/modules/adblock.js',
+        'src/preload/modules/block-continue-watching.js',
+        'src/preload/modules/block-sign-in-popup.js',
+        'src/preload/modules/controller-support.js',
+        'src/preload/modules/css.js',
+        'src/preload/modules/default-guest-mode.js',
+        'src/preload/modules/dearrow.js',
+        'src/preload/modules/disable-direct-sign-in.js',
+        'src/preload/modules/encryption-notice.js',
+        'src/preload/modules/fix-reloads.js',
+        'src/preload/modules/fix-voice.js',
+        'src/preload/modules/guide-tabs.js',
+        'src/preload/modules/h264ify.js',
+        'src/preload/modules/hide-shorts.js',
+        'src/preload/modules/keybinds.js',
+        'src/preload/modules/low-memory-mode.js',
+        'src/preload/modules/mouse.js',
+        'src/preload/modules/music-mode/index.js',
+        'src/preload/modules/music-mode/player-response.js',
+        'src/preload/modules/no-f11.js',
+        'src/preload/modules/pause-on-blur.js',
+        'src/preload/modules/remaining-time.js',
+        'src/preload/modules/remove-super-resolution.js',
+        'src/preload/modules/return-youtube-dislike.js',
+        'src/preload/modules/screensaver.js',
+        'src/preload/modules/sponsorblock.js',
+        'src/preload/modules/speed-control/index.js',
+        'src/preload/modules/support-webp.js',
+        'src/preload/modules/touch-support.js',
+        'src/preload/modules/ultrawide.js',
+        'src/preload/modules/userstyles.js',
+        'src/preload/modules/voice-privacy-notice.js',
+        'src/preload/modules/volume-control/index.js'
+    ]
+
+    const bootModules = preloadFiles
+        .filter((file) => file.startsWith('src/preload/modules/'))
+        .map((file) => '/' + file)
+
+    const virtualFiles = {}
+    const localeDir = path.join(root, 'locale')
+    for (const name of fs.readdirSync(localeDir)) {
+        if (!name.endsWith('.json')) continue
+        virtualFiles['/locale/' + name] = fs.readFileSync(path.join(localeDir, name), 'utf8')
+    }
+    for (const file of [
+        'src/preload/style.css',
+        'src/preload/modules/speed-control/style.css',
+        'src/preload/modules/volume-control/style.css'
+    ]) {
+        virtualFiles['/' + file] = fs.readFileSync(path.join(root, file), 'utf8')
+    }
+
+    const moduleDefs = preloadFiles.map((file) => {
+        const id = '/' + file
+        const source = fs.readFileSync(path.join(root, file), 'utf8')
+        return `__vtDefine(${JSON.stringify(id)}, function (require, module, exports, __dirname, __filename, process) {\n${source}\n});`
+    })
 
     const parts = [
         `// VacuumTube TV userscript ${version}`,
@@ -108,10 +177,24 @@ function buildUserscript() {
         '(function () { if (typeof globalThis === "undefined") { window.globalThis = window; } })();'
     ]
 
-    for (const file of files) {
+    const appendFile = (file) => {
         parts.push(`\n// ---- ${file} ----\n`)
         parts.push(fs.readFileSync(path.join(root, file), 'utf8'))
     }
+
+    for (const file of timeFoolFiles) appendFile(file)
+
+    parts.push('\n// ---- preload virtual files ----\n')
+    parts.push(`globalThis.__VT_VIRTUAL_FS = ${JSON.stringify(virtualFiles)};`)
+    parts.push(`globalThis.__VT_BOOT_MODULES = ${JSON.stringify(bootModules)};`)
+
+    appendFile('tv/userscript/preload-shim.js')
+
+    parts.push('\n// ---- upstream VacuumTube preload modules ----\n')
+    parts.push(moduleDefs.join('\n\n'))
+
+    appendFile('tv/userscript/settings-tv.js')
+    appendFile('tv/userscript/host-tv.js')
 
     return parts.join('\n')
 }
@@ -216,8 +299,10 @@ function main() {
             for (const [ key, value ] of Object.entries(values)) {
                 service = service.replace(key, () => value)
             }
-            if (/__[A-Z_]+__/.test(service)) {
-                throw new Error('unreplaced placeholder in service bundle')
+            for (const placeholder of Object.keys(replacements).concat('__LABEL__')) {
+                if (service.indexOf(placeholder) !== -1) {
+                    throw new Error(`unreplaced placeholder ${placeholder} in service bundle`)
+                }
             }
             fs.writeFileSync(path.join(dir, 'service', 'index.js'), service)
         }

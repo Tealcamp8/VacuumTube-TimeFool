@@ -13,7 +13,8 @@ This fork is an unaffiliated, open-source experiment that applies that idea to Y
 - The timeFool packages: the pure rules (`core`), the page layer (`youtube-tv`) and the Electron shell (`host-electron`), including their specs and `node:test` suites.
 - The time-limit settings page, the settings plumbing it needs (a text-input row type), the six `time_limit_*` config keys, and the English strings.
 - The wiring in `src/preload/modules/time-limit.js` and the `@timefool/*` dependencies.
-- The Samsung TV shell in `tv/`: the Tizen app manifest, the Node web service that prepares Cobalt and runs the local proxy, the TV host adapter and settings screen for timeFool, and the build script that produces `VacuumTube-TV.wgt`, `VacuumTube-TV-Starter.wgt` and `VacuumTube-TV.user.js`.
+- The Samsung TV shell in `tv/`: the Tizen app manifest, the Node web service that prepares Cobalt and runs the local proxy, the TV host adapter and settings screen, and the build script that produces `VacuumTube-TV.wgt`, `VacuumTube-TV-Starter.wgt` and `VacuumTube-TV.user.js`.
+- The TV preload bridge (`tv/userscript/preload-shim.js`) and the TV settings screen that reuse VacuumTube's upstream preload modules on Cobalt, plus the userstyles endpoint in the TV service and the updates to the Samsung TV docs.
 
 ## What was human-directed
 

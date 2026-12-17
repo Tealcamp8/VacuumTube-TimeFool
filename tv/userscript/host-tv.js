@@ -1,178 +1,10 @@
-//the samsung tv host for timeFool. runs inside cobalt's youtube tv page, loaded by the tv shell's
-//local proxy. it supplies the browser pieces the youtube-tv package expects: config, session
-//storage, the xhr response hook, toasts and how to leave the app.
+//the samsung tv host. runs inside cobalt's youtube tv page, loaded by the tv shell's local proxy.
+//it boots VacuumTube's preload modules through the tv bridge, connects timeFool to them, and
+//installs the VacuumTube settings screen.
 ;(function () {
 'use strict'
 
 var SESSION_KEY = 'vt-time-limit-session'
-var CONFIG_KEY = 'vacuumtube_tv_config'
-
-var DEFAULTS = {
-    enabled: true,
-    defaultMinutes: 20,
-    presets: [ 5, 10, 15, 20, 30, 45, 60 ],
-    layout: 'center',
-    includeProgress: true,
-    limitRewind: true,
-    allowPausing: true
-}
-
-var responseModifiers = []
-
-//overrides xmlhttprequest so timeFool can filter youtube's feed responses before the page reads them
-function installXhrHook() {
-    var Original = window.XMLHttpRequest
-    if (!Original || !Original.prototype) return
-
-    var textDescriptor = Object.getOwnPropertyDescriptor(Original.prototype, 'responseText')
-    if (!textDescriptor || !textDescriptor.get) return
-
-    var nativeText = textDescriptor.get
-    var responseDescriptor = Object.getOwnPropertyDescriptor(Original.prototype, 'response')
-    var nativeResponse = responseDescriptor && responseDescriptor.get
-    var events = [ 'readystatechange', 'load', 'loadend' ]
-
-    function WrappedXMLHttpRequest() {
-        var xhr = new Original()
-        var originalOpen = xhr.open
-        var originalSend = xhr.send
-        var originalAdd = xhr.addEventListener
-        var originalRemove = xhr.removeEventListener
-
-        var url = null
-        var modification = null
-        var modifiedText = null
-        var request = 0
-
-        function modifyResponse() {
-            if (modification) return modification
-
-            var current = request
-            modification = Promise.resolve().then(function () {
-                if (xhr.responseType !== '' && xhr.responseType !== 'text') return
-                if (xhr.status === 0) return
-
-                var text = nativeText.call(xhr)
-
-                return responseModifiers.reduce(function (chain, modifier) {
-                    return chain.then(function (value) {
-                        return Promise.resolve().then(function () {
-                            return modifier(url, value)
-                        }).then(function (modified) {
-                            return modified === undefined ? value : modified
-                        }, function (err) {
-                            console.error('[vacuumtube-tv] response modifier failed', err)
-                            return value
-                        })
-                    })
-                }, Promise.resolve(text)).then(function (finalText) {
-                    if (current === request) modifiedText = finalText
-                })
-            })
-
-            return modification
-        }
-
-        function callListener(listener, target, event) {
-            if (typeof listener === 'function') listener.call(target, event)
-            else if (listener && typeof listener.handleEvent === 'function') listener.handleEvent(event)
-        }
-
-        function wrapperFor(listener) {
-            return function (event) {
-                if (xhr.readyState === 4) {
-                    var current = request
-                    return modifyResponse().then(function () {
-                        if (current !== request) return
-                        callListener(listener, xhr, event)
-                    })
-                }
-
-                callListener(listener, xhr, event)
-            }
-        }
-
-        var wrappers = {}
-        events.forEach(function (type) { wrappers[type] = [] })
-
-        xhr.addEventListener = function (type, listener, options) {
-            if (events.indexOf(type) !== -1 && listener) {
-                var list = wrappers[type]
-                for (var i = 0; i < list.length; i++) {
-                    if (list[i].original === listener) return originalAdd.call(this, type, list[i].wrapped, options)
-                }
-                var wrapped = wrapperFor(listener)
-                list.push({ original: listener, wrapped: wrapped })
-                return originalAdd.call(this, type, wrapped, options)
-            }
-            return originalAdd.apply(this, arguments)
-        }
-
-        xhr.removeEventListener = function (type, listener, options) {
-            if (events.indexOf(type) !== -1 && listener) {
-                var list = wrappers[type]
-                for (var i = 0; i < list.length; i++) {
-                    if (list[i].original === listener) return originalRemove.call(this, type, list[i].wrapped, options)
-                }
-            }
-            return originalRemove.apply(this, arguments)
-        }
-
-        events.forEach(function (type) {
-            var handler = null
-            var wrapper = null
-
-            Object.defineProperty(xhr, 'on' + type, {
-                configurable: true,
-                get: function () { return handler },
-                set: function (value) {
-                    if (wrapper) originalRemove.call(xhr, type, wrapper)
-                    handler = typeof value === 'function' ? value : null
-                    wrapper = handler ? wrapperFor(handler) : null
-                    if (wrapper) originalAdd.call(xhr, type, wrapper)
-                }
-            })
-        })
-
-        Object.defineProperty(xhr, 'responseText', {
-            configurable: true,
-            get: function () {
-                return modifiedText !== null ? modifiedText : nativeText.call(xhr)
-            }
-        })
-
-        if (nativeResponse) {
-            Object.defineProperty(xhr, 'response', {
-                configurable: true,
-                get: function () {
-                    if (modifiedText !== null && (xhr.responseType === '' || xhr.responseType === 'text')) return modifiedText
-                    return nativeResponse.call(xhr)
-                }
-            })
-        }
-
-        xhr.open = function (method, requestUrl) {
-            url = String(requestUrl)
-            modification = null
-            modifiedText = null
-            request++
-            return originalOpen.apply(this, arguments)
-        }
-
-        xhr.send = function (body) {
-            return originalSend.call(this, body)
-        }
-
-        return xhr
-    }
-
-    WrappedXMLHttpRequest.prototype = Original.prototype
-    ;[ 'UNSENT', 'OPENED', 'HEADERS_RECEIVED', 'LOADING', 'DONE' ].forEach(function (name) {
-        WrappedXMLHttpRequest[name] = Original[name]
-    })
-
-    window.XMLHttpRequest = WrappedXMLHttpRequest
-}
 
 function makeSessionStore() {
     var stores = []
@@ -234,53 +66,6 @@ function makeSessionStore() {
                 try { stores[j].setItem(key, String(value)) } catch (err) {}
             }
         }
-    }
-}
-
-var configCache = null
-
-function loadConfig() {
-    if (configCache) return configCache
-
-    var config = {}
-    for (var key in DEFAULTS) {
-        if (Object.prototype.hasOwnProperty.call(DEFAULTS, key)) config[key] = DEFAULTS[key]
-    }
-
-    try {
-        var stored = JSON.parse(window.localStorage.getItem(CONFIG_KEY) || 'null')
-        if (stored && typeof stored === 'object') {
-            for (var name in stored) {
-                if (Object.prototype.hasOwnProperty.call(stored, name)) config[name] = stored[name]
-            }
-        }
-    } catch (err) {}
-
-    configCache = config
-    return config
-}
-
-function readConfig() {
-    var current = loadConfig()
-    var copy = {}
-    for (var key in current) {
-        if (Object.prototype.hasOwnProperty.call(current, key)) copy[key] = current[key]
-    }
-    return copy
-}
-
-function writeConfig(patch) {
-    var current = loadConfig()
-
-    for (var key in patch) {
-        if (Object.prototype.hasOwnProperty.call(patch, key)) current[key] = patch[key]
-    }
-
-    try {
-        window.localStorage.setItem(CONFIG_KEY, JSON.stringify(current))
-        report('settings: config saved ' + JSON.stringify(current))
-    } catch (err) {
-        report('settings: config save failed ' + (err && err.message || err))
     }
 }
 
@@ -353,6 +138,13 @@ function report(message) {
 function start() {
     var core = globalThis.TimeFoolCore
     var timeFool = globalThis.TimeFoolYT
+    var preload = globalThis.VacuumTubeTVPreload
+
+    if (!preload) {
+        report('userscript: preload shim did not load')
+        console.error('[vacuumtube-tv] preload shim did not load')
+        return
+    }
 
     if (!core || !timeFool || typeof timeFool.install !== 'function') {
         report('userscript: timeFool scripts did not load')
@@ -360,20 +152,23 @@ function start() {
         return
     }
 
-    report('userscript: starting timeFool')
-    installXhrHook()
+    report('userscript: starting')
+    preload.setLeaveHandler(leave)
 
-    var settings = null
     try {
+        preload.bootstrap()
+
+        var settings = null
         if (globalThis.VacuumTubeTVSettings && typeof globalThis.VacuumTubeTVSettings.create === 'function') {
             settings = globalThis.VacuumTubeTVSettings.create({
-                getConfig: readConfig,
-                setConfig: writeConfig,
-                report: report
+                getConfig: function () { return preload.getConfig() },
+                setConfig: preload.setConfig,
+                report: report,
+                toast: toast
             })
             settings.installCommandHook()
 
-            responseModifiers.push(function (url, text) {
+            preload.addResponseModifier(function (url, text) {
                 if (!text || text.indexOf('settingCategoryCollectionRenderer') === -1) return undefined
 
                 try {
@@ -389,64 +184,81 @@ function start() {
 
             report('settings: installed')
         }
-    } catch (err) {
-        report('settings error: ' + (err && (err.stack || err.message) || err))
-    }
 
-    var sessionStore = makeSessionStore()
-    var lastSessionLog = ''
+        var sessionStore = makeSessionStore()
+        var lastSessionLog = ''
 
-    function logSession(text) {
-        if (text === lastSessionLog) return
-        lastSessionLog = text
-        report(text)
-    }
-
-    function readSession() {
-        try {
-            var raw = sessionStore.getItem(SESSION_KEY)
-            var parsed = JSON.parse(raw || 'null')
-            var valid = core.isValidSession(parsed)
-            logSession('host: session ' + (valid ? 'active' : 'none') + ' page=' + location.pathname + location.hash + ' body=' + (document.body ? document.body.className : ''))
-            return valid ? parsed : null
-        } catch (err) {
-            return null
+        function logSession(text) {
+            if (text === lastSessionLog) return
+            lastSessionLog = text
+            report(text)
         }
-    }
 
-    function writeSession(session) {
-        try {
-            sessionStore.setItem(SESSION_KEY, JSON.stringify(session))
-            report('host: session saved ' + JSON.stringify(session))
-        } catch (err) {
-            console.error('[vacuumtube-tv] failed to save the session', err)
+        function readSession() {
+            try {
+                var raw = sessionStore.getItem(SESSION_KEY)
+                var parsed = JSON.parse(raw || 'null')
+                var valid = core.isValidSession(parsed)
+                logSession('host: session ' + (valid ? 'active' : 'none') + ' page=' + location.pathname + location.hash + ' body=' + (document.body ? document.body.className : ''))
+                return valid ? parsed : null
+            } catch (err) {
+                return null
+            }
         }
-    }
 
-    try {
-        timeFool.install({
-            now: function () { return Date.now() },
-            getConfig: readConfig,
-            getStrings: function () { return null },
-            readSession: readSession,
-            writeSession: writeSession,
-            onResponse: function (handler) {
-                responseModifiers.push(function (url, text) { return handler(url, text) })
-                return function () {}
-            },
-            toast: toast,
-            leave: leave,
-            reload: function () {
-                report('host: reload on ' + location.pathname + location.hash)
-                location.reload()
-            },
-            isSettingsOpen: function () { return settings ? settings.isOpen() : false },
-            isTv: true
-        })
-        report('userscript: timeFool installed')
+        function writeSession(session) {
+            try {
+                sessionStore.setItem(SESSION_KEY, JSON.stringify(session))
+                report('host: session saved ' + JSON.stringify(session))
+            } catch (err) {
+                console.error('[vacuumtube-tv] failed to save the session', err)
+            }
+        }
+
+        function timeLimitConfig() {
+            var config = preload.getConfig()
+            return {
+                enabled: config.time_limit_enabled === true,
+                defaultMinutes: config.time_limit_minutes,
+                presets: config.time_limit_presets,
+                layout: config.time_limit_layout === 'side' ? 'side' : 'center',
+                includeProgress: config.time_limit_show_in_progress !== false,
+                limitRewind: config.time_limit_limit_rewind !== false,
+                allowPausing: config.time_limit_allow_pausing !== false
+            }
+        }
+
+        try {
+            timeFool.install({
+                now: function () { return Date.now() },
+                getConfig: timeLimitConfig,
+                getStrings: function () { return null },
+                readSession: readSession,
+                writeSession: writeSession,
+                onResponse: function (handler) {
+                    preload.addResponseModifier(function (url, text) { return handler(url, text) })
+                    return function () {}
+                },
+                toast: toast,
+                leave: leave,
+                reload: function () {
+                    report('host: reload on ' + location.pathname + location.hash)
+                    location.reload()
+                },
+                isSettingsOpen: function () { return settings ? settings.isOpen() : false },
+                isTv: true
+            })
+            report('userscript: timeFool installed')
+        } catch (err) {
+            report('userscript error: ' + (err && (err.stack || err.message) || err))
+            throw err
+        }
     } catch (err) {
         report('userscript error: ' + (err && (err.stack || err.message) || err))
+        console.error('[vacuumtube-tv] userscript error', err)
         throw err
+    } finally {
+        try { preload.unblock() } catch (err) {}
     }
 }
 
