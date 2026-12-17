@@ -120,38 +120,80 @@ function main() {
 
     try {
         const caName = 'VacuumTube TV Proxy CA'
+        const caDir = path.join(tmp, 'ca')
+        fs.mkdirSync(path.join(caDir, 'newcerts'), { recursive: true })
+        fs.writeFileSync(path.join(caDir, 'index.txt'), '')
+        fs.writeFileSync(path.join(caDir, 'serial'), '1000\n')
+        fs.writeFileSync(path.join(caDir, 'ca.cnf'), [
+            '[ ca ]',
+            'default_ca = CA_default',
+            '',
+            '[ CA_default ]',
+            `dir = ${caDir}`,
+            'database = $dir/index.txt',
+            'new_certs_dir = $dir/newcerts',
+            'certificate = $dir/ca.crt',
+            'serial = $dir/serial',
+            'private_key = $dir/ca.key',
+            'default_md = sha256',
+            'policy = policy_any',
+            'x509_extensions = v3_ca',
+            'unique_subject = no',
+            '',
+            '[ policy_any ]',
+            'commonName = supplied',
+            '',
+            '[ v3_ca ]',
+            'basicConstraints = critical,CA:TRUE',
+            'keyUsage = critical,keyCertSign,cRLSign',
+            'subjectKeyIdentifier = hash',
+            '',
+            '[ v3_leaf ]',
+            'basicConstraints = critical,CA:FALSE',
+            'keyUsage = critical,digitalSignature,keyEncipherment',
+            'extendedKeyUsage = serverAuth',
+            'subjectAltName = DNS:youtube.com,DNS:*.youtube.com,DNS:www.youtube.com',
+            'subjectKeyIdentifier = hash',
+            'authorityKeyIdentifier = keyid,issuer',
+            ''
+        ].join('\n'))
+
+        // Valid from 1970 to 2099 so a TV clock that is wrong (for example 1970 on a cold boot)
+        // never rejects the proxy certificate.
+        const startDate = '19700101000000Z'
+        const endDate = '20991231235959Z'
 
         run('openssl', [
-            'req', '-x509', '-newkey', 'rsa:2048', '-nodes',
-            '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '3650',
-            '-subj', `/CN=${caName}`, '-utf8',
-            '-addext', 'basicConstraints=critical,CA:TRUE',
-            '-addext', 'keyUsage=critical,keyCertSign,cRLSign'
-        ], tmp)
+            'req', '-new', '-newkey', 'rsa:2048', '-nodes',
+            '-keyout', 'ca.key', '-out', 'ca.csr',
+            '-subj', `/CN=${caName}`, '-utf8'
+        ], caDir)
 
-        fs.writeFileSync(path.join(tmp, 'leaf.ext'), [
-            'basicConstraints=critical,CA:FALSE',
-            'keyUsage=critical,digitalSignature,keyEncipherment',
-            'extendedKeyUsage=serverAuth',
-            'subjectAltName=DNS:youtube.com,DNS:*.youtube.com,DNS:www.youtube.com'
-        ].join('\n'))
+        run('openssl', [
+            'ca', '-batch', '-selfsign', '-config', 'ca.cnf',
+            '-keyfile', 'ca.key', '-in', 'ca.csr', '-out', 'ca.crt',
+            '-startdate', startDate, '-enddate', endDate,
+            '-extensions', 'v3_ca', '-notext'
+        ], caDir)
 
         run('openssl', [
             'req', '-new', '-newkey', 'rsa:2048', '-nodes',
             '-keyout', 'leaf.key', '-out', 'leaf.csr',
             '-subj', '/CN=youtube.com'
-        ], tmp)
+        ], caDir)
 
         run('openssl', [
-            'x509', '-req', '-in', 'leaf.csr',
-            '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial',
-            '-out', 'leaf.crt', '-days', '397', '-sha256',
-            '-extfile', 'leaf.ext'
-        ], tmp)
+            'ca', '-batch', '-config', 'ca.cnf',
+            '-in', 'leaf.csr', '-out', 'leaf.crt',
+            '-startdate', startDate, '-enddate', endDate,
+            '-extensions', 'v3_leaf', '-notext'
+        ], caDir)
 
-        const caCert = fs.readFileSync(path.join(tmp, 'ca.crt'), 'utf8')
-        const leafCert = fs.readFileSync(path.join(tmp, 'leaf.crt'), 'utf8') + caCert
-        const leafKey = fs.readFileSync(path.join(tmp, 'leaf.key'), 'utf8')
+        run('openssl', [ 'verify', '-CAfile', 'ca.crt', 'leaf.crt' ], caDir)
+
+        const caCert = fs.readFileSync(path.join(caDir, 'ca.crt'), 'utf8')
+        const leafCert = fs.readFileSync(path.join(caDir, 'leaf.crt'), 'utf8') + caCert
+        const leafKey = fs.readFileSync(path.join(caDir, 'leaf.key'), 'utf8')
         const hashes = certHashes(caCert, caName)
 
         const userscript = buildUserscript()
