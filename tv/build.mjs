@@ -211,27 +211,42 @@ function main() {
             __VERSION__: JSON.stringify(version)
         }
 
-        let service = serviceTemplate
-        for (const [ key, value ] of Object.entries(replacements)) {
-            service = service.replace(key, () => value)
-        }
-        if (/__[A-Z_]+__/.test(service)) {
-            throw new Error('unreplaced placeholder in service bundle')
+        const stage = path.join(tmp, 'wgt')
+        const starterStage = path.join(tmp, 'wgt-starter')
+        for (const dir of [ stage, starterStage ]) {
+            fs.mkdirSync(path.join(dir, 'service'), { recursive: true })
+            fs.copyFileSync(path.join(root, 'assets', 'icon.png'), path.join(dir, 'icon.png'))
         }
 
-        const stage = path.join(tmp, 'wgt')
-        fs.mkdirSync(path.join(stage, 'service'), { recursive: true })
+        function writeService(dir, label) {
+            let service = serviceTemplate
+            const values = Object.assign({}, replacements, { __LABEL__: JSON.stringify(label) })
+            for (const [ key, value ] of Object.entries(values)) {
+                service = service.replace(key, () => value)
+            }
+            if (/__[A-Z_]+__/.test(service)) {
+                throw new Error('unreplaced placeholder in service bundle')
+            }
+            fs.writeFileSync(path.join(dir, 'service', 'index.js'), service)
+        }
+
+        function zipPackage(dir, name) {
+            const wgt = path.join(distDir, name)
+            if (fs.existsSync(wgt)) fs.unlinkSync(wgt)
+            run('zip', [ '-r', '-X', '-q', wgt, 'config.xml', 'index.html', 'icon.png', 'service' ], dir)
+            console.log(`Built dist/${name} (${fs.statSync(wgt).size} bytes)`)
+        }
+
         fs.writeFileSync(path.join(stage, 'config.xml'), fs.readFileSync(path.join(tvDir, 'config.xml'), 'utf8').replace('__VERSION__', version))
         fs.writeFileSync(path.join(stage, 'index.html'), fs.readFileSync(path.join(tvDir, 'index.html'), 'utf8'))
-        fs.copyFileSync(path.join(root, 'assets', 'icon.png'), path.join(stage, 'icon.png'))
-        fs.writeFileSync(path.join(stage, 'service', 'index.js'), service)
+        writeService(stage, 'player')
+        zipPackage(stage, 'VacuumTube-TV.wgt')
 
-        const wgt = path.join(distDir, 'VacuumTube-TV.wgt')
-        if (fs.existsSync(wgt)) fs.unlinkSync(wgt)
-        run('zip', [ '-r', '-X', wgt, 'config.xml', 'index.html', 'icon.png', 'service' ], stage)
+        fs.writeFileSync(path.join(starterStage, 'config.xml'), fs.readFileSync(path.join(tvDir, 'starter', 'config.xml'), 'utf8').replace('__VERSION__', version))
+        fs.writeFileSync(path.join(starterStage, 'index.html'), fs.readFileSync(path.join(tvDir, 'starter', 'index.html'), 'utf8'))
+        writeService(starterStage, 'starter')
+        zipPackage(starterStage, 'VacuumTube-TV-Starter.wgt')
 
-        const wgtSize = fs.statSync(wgt).size
-        console.log(`Built dist/VacuumTube-TV.wgt (${wgtSize} bytes)`)
         console.log(`Built dist/VacuumTube-TV.user.js (${Buffer.byteLength(userscript)} bytes)`)
         console.log(`CA cert hashes: sha1=${hashes.sha1} md5=${hashes.md5}`)
         console.log(`Userscript source: https://github.com/${repo}/releases/latest/download/VacuumTube-TV.user.js`)

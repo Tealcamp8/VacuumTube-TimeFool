@@ -304,15 +304,21 @@ function leave() {
     }, 500)
 }
 
+function report(message) {
+    try { if (typeof window.__vtReport === 'function') window.__vtReport(message) } catch (err) {}
+}
+
 function start() {
     var core = globalThis.TimeFoolCore
     var timeFool = globalThis.TimeFoolYT
 
     if (!core || !timeFool || typeof timeFool.install !== 'function') {
+        report('userscript: timeFool scripts did not load')
         console.error('[vacuumtube-tv] timeFool scripts did not load')
         return
     }
 
+    report('userscript: starting timeFool')
     installXhrHook()
 
     var sessionStore = makeSessionStore()
@@ -334,22 +340,28 @@ function start() {
         }
     }
 
-    timeFool.install({
-        now: function () { return Date.now() },
-        getConfig: readConfig,
-        getStrings: function () { return null },
-        readSession: readSession,
-        writeSession: writeSession,
-        onResponse: function (handler) {
-            responseModifiers.push(function (url, text) { return handler(url, text) })
-            return function () {}
-        },
-        toast: toast,
-        leave: leave,
-        reload: function () { location.reload() },
-        isSettingsOpen: function () { return false },
-        isTv: true
-    })
+    try {
+        timeFool.install({
+            now: function () { return Date.now() },
+            getConfig: readConfig,
+            getStrings: function () { return null },
+            readSession: readSession,
+            writeSession: writeSession,
+            onResponse: function (handler) {
+                responseModifiers.push(function (url, text) { return handler(url, text) })
+                return function () {}
+            },
+            toast: toast,
+            leave: leave,
+            reload: function () { location.reload() },
+            isSettingsOpen: function () { return false },
+            isTv: true
+        })
+        report('userscript: timeFool installed')
+    } catch (err) {
+        report('userscript error: ' + (err && (err.stack || err.message) || err))
+        throw err
+    }
 }
 
 start()

@@ -70,18 +70,21 @@ Otherwise, you can use a distribution package or a portable one. If you don't kn
 
 ### Samsung TV (Tizen 6+, 2021 and newer)
 
-Samsung TVs run Tizen, not Electron, so the TV version is a small Tizen web app that runs YouTube TV through Samsung's Cobalt engine and adds the timeFool time limit.
+Samsung TVs run Tizen, not Electron, so the TV version is a small Tizen app that runs YouTube TV through Samsung's Cobalt engine and adds the timeFool time limit. It comes in two packages:
 
-- [VacuumTube-TV.wgt](https://github.com/Tealcamp8/VacuumTube-TimeFool/releases/latest/download/VacuumTube-TV.wgt)
+- [VacuumTube-TV-Starter.wgt](https://github.com/Tealcamp8/VacuumTube-TimeFool/releases/latest/download/VacuumTube-TV-Starter.wgt): the app to open from the home row. It starts the proxy, then opens the player.
+- [VacuumTube-TV.wgt](https://github.com/Tealcamp8/VacuumTube-TimeFool/releases/latest/download/VacuumTube-TV.wgt): the Cobalt player. Keep it installed, but open **VacuumTube** (the Starter app), not **VacuumTube TV**.
 
-Install it with [Apps2Samsung](https://github.com/reisxd/Apps2Samsung):
+Install both with [Apps2Samsung](https://github.com/reisxd/Apps2Samsung):
 
 1. Put the TV in Developer Mode and connect Apps2Samsung to it.
 2. In Apps2Samsung settings, enable **Force Samsung Certificate** and **Partner Signing**.
-3. Open the TV page, choose **Custom WGT File** in the Release dropdown, select `VacuumTube-TV.wgt` and install it.
-4. Restart the TV once after installing so the background service starts. Then open **VacuumTube** from the app list.
+3. If an older VacuumTube TV package is installed, uninstall it first.
+4. Open the TV page, choose **Custom WGT File** in the Release dropdown, select `VacuumTube-TV.wgt` and install it.
+5. Repeat for `VacuumTube-TV-Starter.wgt`.
+6. Put **VacuumTube** (Starter) on the home row and open it. It starts its own proxy copy and then opens the player. After a full restart, always open the Starter app, because the TV does not reliably start background services at boot.
 
-The installed shell loads the timeFool userscript from the latest GitHub release at launch, so timeFool changes ship with regular releases without reinstalling the `.wgt`. Changes to the shell itself need a new `.wgt` install. If the app opens the stock YouTube app instead, close YouTube from the TV's recent apps and launch VacuumTube again.
+The installed shell loads the timeFool userscript from the latest GitHub release at launch, so timeFool changes ship with regular releases without reinstalling the `.wgt`. Changes to the shell itself need a new `.wgt` install. If something fails, open `http://<TV-IP>:8101/__vtlog` on a computer or phone on the same network to see the proxy log.
 
 ## Settings
 

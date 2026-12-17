@@ -87,7 +87,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           # x64-only builds have no arm64 metadata, so only upload what was produced
-          for f in dist/*.deb dist/*.AppImage dist/*.tar.gz dist/latest-linux*.yml dist/VacuumTube-TV.wgt dist/VacuumTube-TV.user.js; do
+          for f in dist/*.deb dist/*.AppImage dist/*.tar.gz dist/latest-linux*.yml dist/VacuumTube-TV.wgt dist/VacuumTube-TV-Starter.wgt dist/VacuumTube-TV.user.js; do
             if [ -f "$f" ]; then
               gh release upload ${{ env.RELEASE_TAG }} "$f" --clobber
             fi

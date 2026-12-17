@@ -2,23 +2,27 @@
 <widget xmlns:tizen="http://tizen.org/ns/widgets" xmlns="http://www.w3.org/ns/widgets" id="https://github.com/Tealcamp8/VacuumTube-TimeFool" version="__VERSION__" viewmodes="maximized">
     <access origin="*" subdomains="true"></access>
     <tizen:allow-navigation href="*"/>
-    <tizen:application id="vtf0x7Q2aK.VacuumTubeTV" package="vtf0x7Q2aK" required_version="6.0"/>
+    <tizen:application id="vttfCobalt.VacuumTubeTV" package="vttfCobalt" required_version="6.0"/>
     <author href="https://github.com/Tealcamp8/VacuumTube-TimeFool">Tealcamp8</author>
     <content src="index.html"/>
     <feature name="http://tizen.org/feature/screen.size.all"/>
     <feature name="http://tizen.org/feature/web.service"/>
     <icon src="icon.png" width="1024" height="1024"/>
-    <name>VacuumTube</name>
+    <name>VacuumTube TV</name>
+    <tizen:metadata key="http://samsung.com/tv/metadata/floating.navigation" value="false"/>
+    <tizen:metadata key="http://samsung.com/tv/metadata/use.game.mode" value="true"/>
     <tizen:privilege name="http://tizen.org/privilege/internet"/>
     <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
     <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>
     <tizen:privilege name="http://tizen.org/privilege/unlimitedstorage"/>
     <tizen:privilege name="http://tizen.org/privilege/application.launch"/>
     <tizen:metadata key="http://samsung.com/tv/metadata/pkgid" value="com.samsung.tv.cobalt"/>
-    <tizen:metadata key="http://samsung.com/tv/metadata/nativeID" value="com.samsung.tv.cobalt-yt"/>
+    <!-- Use an unused Cobalt slot instead of com.samsung.tv.cobalt-yt. Tizen preloads stock YouTube
+         in the cobalt-yt slot at boot, and reusing that engine drops the proxy flag. -->
+    <tizen:metadata key="http://samsung.com/tv/metadata/nativeID" value="com.samsung.tv.cobalt-app-test"/>
     <tizen:metadata key="http://samsung.com/tv/metadata/native.userdata" value="--base_url=https://www.youtube.com/tv --proxy=http://127.0.0.2:8101 --content=/home/owner/share/vacuumtube-tv-content --dial_name=VacuumTube --use_eden"/>
     <tizen:profile name="tv-samsung"/>
-    <tizen:service id="vtf0x7Q2aK.VacuumTubeService" auto-restart="true" on-boot="true">
+    <tizen:service id="vttfCobalt.VacuumTubeService" auto-restart="true" on-boot="true">
         <tizen:content src="service/index.js"/>
         <tizen:name>VacuumTubeService</tizen:name>
         <tizen:description>VacuumTube TV service</tizen:description>

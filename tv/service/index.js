@@ -17,6 +17,7 @@ var CA_HASH_SHA1 = __CA_HASH_SHA1__;
 var CA_HASH_MD5 = __CA_HASH_MD5__;
 var BUNDLED_USERSCRIPT = __BUNDLED_USERSCRIPT__;
 var VERSION = __VERSION__;
+var LABEL = __LABEL__;
 
 var SHARE_DIR = process.env.VT_TV_SHARE_DIR || '/home/owner/share';
 var CONTENT_DST = SHARE_DIR + '/vacuumtube-tv-content';
@@ -419,7 +420,9 @@ function buildCsp() {
 }
 
 function injectUserscript(html) {
-    var tag = '<script src="' + USERSCRIPT_PATH + '?ver=' + Date.now() + '"></script>';
+    // reports page errors back to the proxy log so failures on Cobalt are visible from a PC
+    var hook = '<script>(function(){function r(m){try{new Image().src="/__vtclientlog?m="+encodeURIComponent(String(m).slice(0,400))}catch(e){}}window.__vtReport=r;window.addEventListener("error",function(e){if(e&&e.target&&e.target!==window&&e.target.tagName)return;r((e&&e.message||"error")+" @"+(e&&e.filename||"")+":"+(e&&e.lineno||0))},true);window.addEventListener("unhandledrejection",function(e){r("rejection: "+((e&&e.reason&&(e.reason.stack||e.reason.message))||(e&&e.reason)))});r("page ready")})();</script>';
+    var tag = hook + '<script src="' + USERSCRIPT_PATH + '?ver=' + Date.now() + '"></script>';
 
     if (/<head\b[^>]*>/i.test(html)) {
         return html.replace(/<head\b[^>]*>/i, function (match) {
@@ -435,6 +438,14 @@ function handleMitmRequest(request, response) {
     var hostHeader = request.headers.host || 'www.youtube.com';
     var hostname = hostHeader.split(':')[0];
     var requestPath = request.url || '/';
+
+    if (requestPath.split('?')[0] === '/__vtclientlog') {
+        var parsedLog = url.parse(requestPath, true);
+        log('CLIENT ' + shortPath(String((parsedLog.query && parsedLog.query.m) || '')));
+        response.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Connection': 'close' });
+        response.end();
+        return;
+    }
 
     if (requestPath.split('?')[0] === USERSCRIPT_PATH) {
         var script = toBuffer(userscriptText, 'utf8');
@@ -568,6 +579,7 @@ function sendText(response, status, contentType, text) {
         'Content-Type': contentType,
         'Content-Length': body.length,
         'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
         'Connection': 'close'
     });
     response.end(body);
@@ -581,6 +593,7 @@ function statusJson() {
 
     return JSON.stringify({
         version: VERSION,
+        label: LABEL,
         node: process.version,
         pid: process.pid,
         uptimeMs: Date.now() - STARTED_AT,
@@ -602,6 +615,11 @@ var proxyServer = http.createServer(function (request, response) {
         var logText = '';
         try { logText = fs.readFileSync(LOG_FILE, 'utf8'); } catch (err) { logText = '(no log yet)'; }
         sendText(response, 200, 'text/plain; charset=utf-8', logText);
+        return;
+    }
+
+    if (requestPath.indexOf('/__vtready') === 0) {
+        sendText(response, 200, 'text/plain; charset=utf-8', cobaltReady ? '1' : '0');
         return;
     }
 
@@ -668,7 +686,7 @@ process.on('unhandledRejection', function (err) {
 });
 
 rotateLog();
-log('service ' + VERSION + ' starting (node ' + process.version + ', pid ' + process.pid + ')');
+log('service ' + VERSION + ' (' + LABEL + ') starting (node ' + process.version + ', pid ' + process.pid + ')');
 
 loadCachedUserscript();
 
